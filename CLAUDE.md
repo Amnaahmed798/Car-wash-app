@@ -208,3 +208,12 @@ Wait for consent; never auto-create ADRs. Group related decisions (stacks, authe
 
 ## Code Standards
 See `.specify/memory/constitution.md` for code quality, testing, performance, security, and architecture principles.
+
+## Active Technologies
+- TypeScript 5.0, Next.js 14, React 18 + Next.js, Tailwind CSS, shadcn/ui, MongoDB (002-service-customization)
+- MongoDB for service and pricing data, frontend state management (002-service-customization)
+- Python 3.12, TypeScript/JavaScript, Next.js 14 with React 18 + FastAPI, Uvicorn, Next.js, React, Tailwind CSS, shadcn/ui, NeonDB (PostgreSQL) (001-frontend-backend-setup)
+- NeonDB (PostgreSQL-based) for backend data storage (001-frontend-backend-setup)
+
+## Recent Changes
+- 002-service-customization: Added TypeScript 5.0, Next.js 14, React 18 + Next.js, Tailwind CSS, shadcn/ui, MongoDB

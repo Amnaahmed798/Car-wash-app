@@ -1,0 +1,1015 @@
+openapi: 3.0.0
+info:
+  title: Car Washing Service Platform - Authentication API
+  description: API for authentication and user management in the car washing service platform
+  version: 1.0.0
+  contact:
+    name: Car Wash Platform Team
+
+servers:
+  - url: https://api.carwash.example.com/v1
+    description: Production server
+  - url: https://staging-api.carwash.example.com/v1
+    description: Staging server
+
+paths:
+  /auth/customer/register:
+    post:
+      summary: Customer Registration
+      description: Register a new customer account with email verification
+      tags:
+        - Authentication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - full_name
+                - email
+                - password
+                - accept_terms
+              properties:
+                full_name:
+                  type: string
+                  example: "John Doe"
+                  minLength: 2
+                  maxLength: 100
+                email:
+                  type: string
+                  format: email
+                  example: "john.doe@example.com"
+                password:
+                  type: string
+                  format: password
+                  minLength: 8
+                  example: "securePassword123"
+                accept_terms:
+                  type: boolean
+                  example: true
+                  description: User must accept terms and conditions
+      responses:
+        '200':
+          description: Registration successful, verification email sent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "success"
+                  message:
+                    type: string
+                    example: "Verification email sent"
+                  user_id:
+                    type: string
+                    format: uuid
+                    example: "550e8400-e29b-41d4-a716-446655440000"
+        '400':
+          description: Invalid input data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "Invalid email format"
+        '409':
+          description: Email already exists
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "Email already registered"
+
+  /auth/washer/register:
+    post:
+      summary: Washer Registration
+      description: Register a new washer account with email verification and admin approval required
+      tags:
+        - Authentication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - full_name
+                - email
+                - password
+                - accept_terms
+              properties:
+                full_name:
+                  type: string
+                  example: "Mike Smith"
+                  minLength: 2
+                  maxLength: 100
+                email:
+                  type: string
+                  format: email
+                  example: "mike.smith@example.com"
+                password:
+                  type: string
+                  format: password
+                  minLength: 8
+                  example: "securePassword123"
+                cnic_id:
+                  type: string
+                  example: "12345-6789012-3"
+                  description: National identity card number
+                service_area:
+                  type: string
+                  example: "Karachi, Pakistan"
+                  description: Area where washer provides services
+                vehicle_details:
+                  type: object
+                  description: Information about washer's vehicle for service delivery
+                  properties:
+                    make:
+                      type: string
+                      example: "Toyota"
+                    model:
+                      type: string
+                      example: "Hiace"
+                    color:
+                      type: string
+                      example: "White"
+                    license_plate:
+                      type: string
+                      example: "ABC-123"
+                accept_terms:
+                  type: boolean
+                  example: true
+                  description: User must accept terms and conditions
+      responses:
+        '200':
+          description: Registration successful, awaiting admin approval
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "success"
+                  message:
+                    type: string
+                    example: "Account created. Awaiting admin approval."
+                  user_id:
+                    type: string
+                    format: uuid
+                    example: "550e8400-e29b-41d4-a716-446655440000"
+        '400':
+          description: Invalid input data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "Invalid email format"
+        '409':
+          description: Email already exists
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "Email already registered"
+
+  /auth/customer/login:
+    post:
+      summary: Customer Login
+      description: Login for existing customer accounts
+      tags:
+        - Authentication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: "john.doe@example.com"
+                password:
+                  type: string
+                  format: password
+                  example: "securePassword123"
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "success"
+                  access_token:
+                    type: string
+                    example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                  refresh_token:
+                    type: string
+                    example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                  user:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                        example: "550e8400-e29b-41d4-a716-446655440000"
+                      email:
+                        type: string
+                        format: email
+                        example: "john.doe@example.com"
+                      full_name:
+                        type: string
+                        example: "John Doe"
+                      role:
+                        type: string
+                        enum: [CUSTOMER]
+                        example: "CUSTOMER"
+                      status:
+                        type: string
+                        enum: [PENDING, ACTIVE, BLOCKED, PENDING_APPROVAL, APPROVED, REJECTED, SUSPENDED]
+                        example: "ACTIVE"
+        '400':
+          description: Invalid input data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "Invalid email or password"
+        '401':
+          description: Authentication failed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "Invalid credentials"
+
+  /auth/washer/login:
+    post:
+      summary: Washer Login
+      description: Login for existing washer accounts (with approval status check)
+      tags:
+        - Authentication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: "mike.smith@example.com"
+                password:
+                  type: string
+                  format: password
+                  example: "securePassword123"
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "success"
+                  access_token:
+                    type: string
+                    example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                  refresh_token:
+                    type: string
+                    example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                  user:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                        example: "550e8400-e29b-41d4-a716-446655440000"
+                      email:
+                        type: string
+                        format: email
+                        example: "mike.smith@example.com"
+                      full_name:
+                        type: string
+                        example: "Mike Smith"
+                      role:
+                        type: string
+                        enum: [WASHER]
+                        example: "WASHER"
+                      status:
+                        type: string
+                        enum: [PENDING, ACTIVE, BLOCKED, PENDING_APPROVAL, APPROVED, REJECTED, SUSPENDED]
+                        example: "APPROVED"
+        '400':
+          description: Invalid input data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "Invalid email or password"
+        '401':
+          description: Authentication failed or account not approved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "Account not approved or invalid credentials"
+
+  /auth/admin/login:
+    post:
+      summary: Admin Login
+      description: Login for admin accounts
+      tags:
+        - Authentication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: "admin@carwash.example.com"
+                password:
+                  type: string
+                  format: password
+                  example: "adminPassword123"
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "success"
+                  access_token:
+                    type: string
+                    example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                  refresh_token:
+                    type: string
+                    example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                  user:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                        example: "550e8400-e29b-41d4-a716-446655440000"
+                      email:
+                        type: string
+                        format: email
+                        example: "admin@carwash.example.com"
+                      full_name:
+                        type: string
+                        example: "Admin User"
+                      role:
+                        type: string
+                        enum: [ADMIN]
+                        example: "ADMIN"
+                      status:
+                        type: string
+                        enum: [ACTIVE]
+                        example: "ACTIVE"
+        '400':
+          description: Invalid input data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "Invalid email or password"
+        '401':
+          description: Authentication failed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "Invalid credentials"
+
+  /auth/verify-email:
+    post:
+      summary: Email Verification
+      description: Verify email using OTP code
+      tags:
+        - Authentication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - user_id
+                - verification_code
+              properties:
+                user_id:
+                  type: string
+                  format: uuid
+                  example: "550e8400-e29b-41d4-a716-446655440000"
+                verification_code:
+                  type: string
+                  pattern: "^[0-9]{6}$"
+                  example: "123456"
+                  description: 6-digit OTP code
+      responses:
+        '200':
+          description: Email verified successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "success"
+                  message:
+                    type: string
+                    example: "Email verified successfully"
+        '400':
+          description: Invalid input data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "Invalid verification code format"
+        '401':
+          description: Invalid or expired verification code
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "Invalid or expired verification code"
+        '429':
+          description: Too many attempts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "Too many verification attempts"
+
+  /auth/resend-verification:
+    post:
+      summary: Resend Verification Email
+      description: Resend verification email with new OTP code
+      tags:
+        - Authentication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: "john.doe@example.com"
+      responses:
+        '200':
+          description: Verification email resent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "success"
+                  message:
+                    type: string
+                    example: "Verification email sent"
+        '400':
+          description: Invalid input data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "Invalid email format"
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "User not found"
+
+  /auth/forgot-password:
+    post:
+      summary: Forgot Password
+      description: Initiate password reset process
+      tags:
+        - Authentication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: "john.doe@example.com"
+      responses:
+        '200':
+          description: Password reset email sent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "success"
+                  message:
+                    type: string
+                    example: "Password reset email sent"
+        '400':
+          description: Invalid input data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "Invalid email format"
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "User not found"
+
+  /auth/reset-password:
+    post:
+      summary: Reset Password
+      description: Reset password using reset token
+      tags:
+        - Authentication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - reset_token
+                - new_password
+              properties:
+                reset_token:
+                  type: string
+                  example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                new_password:
+                  type: string
+                  format: password
+                  minLength: 8
+                  example: "newSecurePassword123"
+      responses:
+        '200':
+          description: Password reset successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "success"
+                  message:
+                    type: string
+                    example: "Password reset successfully"
+        '400':
+          description: Invalid input data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "Invalid reset token or password"
+        '401':
+          description: Invalid or expired reset token
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "Invalid or expired reset token"
+
+  /admin/washers/{washer_id}/approve:
+    post:
+      summary: Approve Washer Account
+      description: Admin endpoint to approve or reject washer accounts
+      tags:
+        - Admin
+      parameters:
+        - name: washer_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID of the washer to approve/reject
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - approved
+              properties:
+                approved:
+                  type: boolean
+                  example: true
+                reason:
+                  type: string
+                  example: "All documents verified and approved"
+                  description: Optional reason for approval/rejection
+      responses:
+        '200':
+          description: Washer status updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "success"
+                  message:
+                    type: string
+                    example: "Washer status updated"
+        '400':
+          description: Invalid input data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "Invalid washer ID"
+        '401':
+          description: Unauthorized (not admin)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "Unauthorized access"
+        '404':
+          description: Washer not found
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "Washer not found"
+
+  /auth/profile:
+    get:
+      summary: Get User Profile
+      description: Get current user's profile information
+      tags:
+        - Authentication
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: User profile retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "success"
+                  user:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                        example: "550e8400-e29b-41d4-a716-446655440000"
+                      email:
+                        type: string
+                        format: email
+                        example: "john.doe@example.com"
+                      full_name:
+                        type: string
+                        example: "John Doe"
+                      role:
+                        type: string
+                        enum: [CUSTOMER, WASHER, ADMIN]
+                        example: "CUSTOMER"
+                      status:
+                        type: string
+                        enum: [PENDING, ACTIVE, BLOCKED, PENDING_APPROVAL, APPROVED, REJECTED, SUSPENDED]
+                        example: "ACTIVE"
+                      email_verified:
+                        type: boolean
+                        example: true
+                      phone_number:
+                        type: string
+                        example: "+1234567890"
+                      created_at:
+                        type: string
+                        format: date-time
+                        example: "2023-01-01T00:00:00Z"
+                      last_login:
+                        type: string
+                        format: date-time
+                        example: "2023-01-02T10:00:00Z"
+        '401':
+          description: Unauthorized (invalid token)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "Invalid or expired token"
+
+    put:
+      summary: Update User Profile
+      description: Update current user's profile information
+      tags:
+        - Authentication
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                full_name:
+                  type: string
+                  example: "John Smith"
+                  minLength: 2
+                  maxLength: 100
+                phone_number:
+                  type: string
+                  example: "+1234567890"
+                  pattern: "^\\+?[1-9]\\d{1,14}$"
+                  description: E.164 format phone number
+      responses:
+        '200':
+          description: Profile updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "success"
+                  message:
+                    type: string
+                    example: "Profile updated successfully"
+                  user:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                        example: "550e8400-e29b-41d4-a716-446655440000"
+                      email:
+                        type: string
+                        format: email
+                        example: "john.doe@example.com"
+                      full_name:
+                        type: string
+                        example: "John Smith"
+                      phone_number:
+                        type: string
+                        example: "+1234567890"
+        '400':
+          description: Invalid input data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "Invalid phone number format"
+        '401':
+          description: Unauthorized (invalid token)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "Invalid or expired token"
+
+  /auth/logout:
+    post:
+      summary: User Logout
+      description: Logout current user and invalidate session
+      tags:
+        - Authentication
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Logout successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "success"
+                  message:
+                    type: string
+                    example: "Successfully logged out"
+        '401':
+          description: Unauthorized (invalid token)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "error"
+                  message:
+                    type: string
+                    example: "Invalid or expired token"
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+security:
+  - BearerAuth: []

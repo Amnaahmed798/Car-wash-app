@@ -1,0 +1,106 @@
+# Home Page API Contract
+
+## Overview
+This document defines the API contract for the home page data endpoints for the Sandpiper Car Washing App.
+
+## Base URL
+```
+https://api.sandpiper-carwash.com/api/v1
+```
+
+## Endpoints
+
+### GET /home/data
+Retrieves all necessary data for rendering the home page.
+
+#### Request
+```
+GET /api/v1/home/data
+```
+
+#### Headers
+```
+Authorization: Bearer {token} (optional for browsing, required for booking)
+Content-Type: application/json
+```
+
+#### Response
+```json
+{
+  "banners": [
+    {
+      "id": "string",
+      "title": "string",
+      "subtitle": "string",
+      "imageUrl": "string",
+      "ctaText": "string",
+      "ctaLink": "string",
+      "isActive": "boolean",
+      "order": "number"
+    }
+  ],
+  "services": [
+    {
+      "name": "string",
+      "description": "string",
+      "icon": "string",
+      "category": "string",
+      "basePrice": "number"
+    }
+  ],
+  "packages": [
+    {
+      "id": "string",
+      "title": "string",
+      "description": "string",
+      "benefits": ["string"],
+      "price": "number",
+      "duration": "string",
+      "icon": "string"
+    }
+  ],
+  "membershipPlans": [
+    {
+      "id": "string",
+      "planName": "string",
+      "benefits": ["string"],
+      "price": "number",
+      "billingCycle": "string",
+      "features": ["string"]
+    }
+  ],
+  "user": {
+    "isLoggedIn": "boolean",
+    "role": "string"
+  }
+}
+```
+
+#### Success Response (200)
+- Status: 200 OK
+- Content-Type: application/json
+- Body: As defined above
+
+#### Error Responses
+- 401 Unauthorized: Invalid or missing authentication token
+- 500 Internal Server Error: Server error occurred
+
+### GET /home/offline-data
+Retrieves cached data for offline functionality.
+
+#### Request
+```
+GET /api/v1/home/offline-data
+```
+
+#### Response
+Same structure as `/home/data` but with fallback content for offline use.
+
+## Authentication
+- Public content (banners, services) does not require authentication
+- User-specific content (personalized offers, booking history) requires authentication
+- Booking functionality requires authenticated user
+
+## Rate Limiting
+- Unauthenticated requests: 100/hour per IP
+- Authenticated requests: 1000/hour per user

@@ -1,0 +1,213 @@
+openapi: 3.0.3
+info:
+  title: Car Wash Service Pricing API
+  description: API for retrieving dynamic pricing information for car wash services based on vehicle type
+  version: 1.0.0
+servers:
+  - url: http://localhost:8000/api/v1
+    description: Development server
+  - url: https://api.carwashapp.com/v1
+    description: Production server
+
+paths:
+  /pricing:
+    get:
+      summary: Get service pricing by vehicle type
+      description: Retrieve pricing information for all available services based on the specified vehicle type
+      parameters:
+        - name: vehicle_type
+          in: query
+          required: true
+          description: The type of vehicle to get pricing for
+          schema:
+            type: string
+            enum:
+              - sedan
+              - suv
+              - hatchback
+              - bike
+            example: sedan
+      responses:
+        '200':
+          description: Successful response with pricing information
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        serviceId:
+                          type: string
+                          description: The service identifier
+                          example: "6582f8c9d1c7d8f4a3b1c2d4"
+                        serviceName:
+                          type: string
+                          description: The name of the service
+                          example: "Wheel Cleaning"
+                        serviceSlug:
+                          type: string
+                          description: The human-readable slug for the service
+                          example: "wheel-cleaning"
+                        category:
+                          type: string
+                          enum: [exterior, interior]
+                          description: The category of the service
+                          example: "exterior"
+                        price:
+                          type: number
+                          format: float
+                          description: The price for this service with the specified vehicle type
+                          example: 899.00
+                        description:
+                          type: string
+                          description: Brief description of the service
+                          example: "Deep clean wheels and tires"
+                        icon:
+                          type: string
+                          description: Icon identifier for the service
+                          example: "wheel"
+                        isSelected:
+                          type: boolean
+                          description: Whether this service is currently selected
+                          example: false
+                      required:
+                        - serviceId
+                        - serviceName
+                        - serviceSlug
+                        - category
+                        - price
+        '400':
+          description: Invalid vehicle type parameter
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: error
+                  message:
+                    type: string
+                    example: "Invalid vehicle type. Must be one of: sedan, suv, hatchback, bike"
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: error
+                  message:
+                    type: string
+                    example: "Failed to retrieve pricing data"
+
+  /selection/confirm:
+    post:
+      summary: Confirm service selections
+      description: Confirm the selected services and vehicle type, returning next step information
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                vehicleType:
+                  type: string
+                  enum:
+                    - sedan
+                    - suv
+                    - hatchback
+                    - bike
+                  description: The type of vehicle
+                  example: sedan
+                serviceIds:
+                  type: array
+                  items:
+                    type: string
+                  description: List of selected service IDs
+                  example: ["6582f8c9d1c7d8f4a3b1c2d4", "6582f8c9d1c7d8f4a3b1c2d5"]
+                subtotal:
+                  type: number
+                  format: float
+                  description: The calculated subtotal
+                  example: 1299.00
+              required:
+                - vehicleType
+                - serviceIds
+                - subtotal
+      responses:
+        '200':
+          description: Successfully confirmed selections
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  data:
+                    type: object
+                    properties:
+                      confirmationId:
+                        type: string
+                        description: Unique identifier for this confirmation
+                        example: "conf_1234567890"
+                      nextStepUrl:
+                        type: string
+                        description: URL for the next step in the process
+                        example: "/checkout"
+                      subtotal:
+                        type: number
+                        format: float
+                        description: The confirmed subtotal
+                        example: 1299.00
+        '400':
+          description: Invalid request parameters
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: error
+                  message:
+                    type: string
+                    example: "Invalid service IDs or subtotal"
+        '422':
+          description: Unprocessable entity - validation errors
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: error
+                  message:
+                    type: string
+                    example: "At least one service must be selected"
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: error
+                  message:
+                    type: string
+                    example: "Failed to confirm selections"
