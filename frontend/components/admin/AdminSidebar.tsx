@@ -23,7 +23,7 @@ import { logout } from '@/lib/auth-service';
 import { usePathname } from 'next/navigation';
 
 interface SidebarItem {
-  icon: React.ElementType;
+  icon?: React.ElementType; // Optional because subItems don't have icons
   label: string;
   href: string;
   subItems?: SidebarItem[];
@@ -48,6 +48,7 @@ const sidebarItems: SidebarItem[] = [
     subItems: [
       { label: 'All Bookings', href: '/admin/bookings' },
       { label: 'Pending', href: '/admin/bookings/pending' },
+      { label: 'Assigned', href: '/admin/bookings/assigned' },
       { label: 'Completed', href: '/admin/bookings/completed' },
       { label: 'Cancelled', href: '/admin/bookings/cancelled' }
     ]
@@ -107,6 +108,15 @@ const sidebarItems: SidebarItem[] = [
       { label: 'Manage Content', href: '/admin/website' }
     ]
   },
+  {
+    icon: Users,
+    label: 'Team Management',
+    href: '#',
+    subItems: [
+      { label: 'All Washers', href: '/admin/team' },
+      { label: 'Washer Details', href: '/admin/team/details' }
+    ]
+  },
   { icon: Settings, label: 'Settings', href: '/admin/settings' }
 ];
 
@@ -134,9 +144,6 @@ export default function AdminSidebar({ isCollapsed = false }: AdminSidebarProps)
       {/* Sidebar header */}
       <div className="flex items-center justify-between p-4 border-b">
         <div className="flex items-center gap-2">
-          <div className="h-8 w-8 rounded-lg bg-emerald-500 flex items-center justify-center">
-            <span className="text-white font-bold text-sm">CW</span>
-          </div>
           <span className={`text-lg font-semibold text-gray-900 ${isCollapsed ? 'hidden' : 'block'}`}>Admin Panel</span>
         </div>
         <Button
@@ -161,7 +168,7 @@ export default function AdminSidebar({ isCollapsed = false }: AdminSidebarProps)
                     className={`w-full justify-start gap-2 ${isActive(item.href) ? 'bg-emerald-50 text-emerald-600' : 'text-gray-700'} ${isCollapsed ? 'px-2' : ''}`}
                     onClick={() => toggleSection(item.label)}
                   >
-                    <item.icon className="h-4 w-4" />
+                    {item.icon && <item.icon className="h-4 w-4" />}
                     <span className={`${isCollapsed ? 'hidden' : 'block'}`}>{item.label}</span>
                     <span className={`ml-auto ${isCollapsed ? 'hidden' : 'block'}`}>
                       {openSections[item.label] ? '▲' : '▼'}
@@ -191,7 +198,7 @@ export default function AdminSidebar({ isCollapsed = false }: AdminSidebarProps)
                     isActive(item.href) ? 'bg-emerald-50 text-emerald-600' : 'text-gray-700'
                   } ${isCollapsed ? 'justify-center px-2' : ''}`}
                 >
-                  <item.icon className="h-4 w-4" />
+                  {item.icon && <item.icon className="h-4 w-4" />}
                   <span className={`${isCollapsed ? 'hidden' : 'block'}`}>{item.label}</span>
                 </Link>
               )}

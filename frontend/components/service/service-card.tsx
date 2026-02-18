@@ -4,7 +4,7 @@ import React from 'react';
 import { cn } from '@/lib/utils';
 import { ServiceCard as ServiceCardType } from '@/lib/types';
 import { THEME_COLORS, MIN_TOUCH_TARGET } from '@/lib/constants';
-import { FaCar, FaCarSide, FaWrench, FaTint, FaMagic, FaShower, FaChair, FaCouch, FaVacuum, FaTachometerAlt, FaOilCan, FaSnowflake, FaBroom, FaWheelchair, FaTruck, FaMotorcycle, FaSoap, FaWater, FaLeaf, FaShieldAlt, FaHome } from 'react-icons/fa';
+import { FaCar, FaCarSide, FaWrench, FaTint, FaMagic, FaShower, FaChair, FaCouch, FaTachometerAlt, FaOilCan, FaSnowflake, FaBroom, FaWheelchair, FaTruck, FaMotorcycle, FaSoap, FaWater, FaLeaf, FaShieldAlt, FaHome } from 'react-icons/fa';
 
 interface ServiceCardProps {
   service: ServiceCardType;
@@ -76,8 +76,7 @@ const ServiceCard: React.FC<ServiceCardProps> = ({
         className
       )}
       style={{
-        minHeight: '120px',
-        minHeight: `${MIN_TOUCH_TARGET}px` // Accessibility: minimum 44px touch target
+        minHeight: `${Math.max(120, MIN_TOUCH_TARGET)}px` // Accessibility: minimum 44px touch target
       }}
     >
       <div className="flex flex-col h-full">
@@ -98,7 +97,7 @@ const ServiceCard: React.FC<ServiceCardProps> = ({
                 } else if (service.icon === 'Sparkles') {
                   return <FaMagic className="text-xl" />;
                 } else if (service.icon === 'Vacuum') {
-                  return <FaVacuum className="text-xl" />;
+                  return <FaBroom className="text-xl" />;
                 } else if (service.icon === 'Leaf') {
                   return <FaLeaf className="text-xl" />;
                 } else if (service.icon === 'Home') {

@@ -10,26 +10,17 @@ const RegisterPage = () => {
     full_name: '',
     email: '',
     phone_number: '',
-    role: 'CUSTOMER', // Default to customer
+    role: 'CUSTOMER', // Only customers can register publicly
     password: '',
     confirm_password: '',
-    accept_terms: false,
-    cnic_id: '',
-    service_area: '',
-    vehicle_details: {
-      make: '',
-      model: '',
-      license_plate: ''
-    }
+    accept_terms: false
   });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const router = useRouter();
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-    const { name, value, type } = e.target;
-    const checked = type === 'checkbox' ? (e.target as HTMLInputElement).checked : undefined;
-
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const { name, value, type, checked } = e.target;
     setFormData({
       ...formData,
       [name]: type === 'checkbox' ? checked : value
@@ -55,39 +46,21 @@ const RegisterPage = () => {
     setLoading(true);
 
     try {
-      // Prepare user data based on role
-      const userData: any = {
+      // Only customers can register through this page
+      // Washers must be created by admins
+      const userData = {
         email: formData.email,
         full_name: formData.full_name,
         password: formData.password,
-        role: formData.role as 'CUSTOMER' | 'WASHER',
-        phone_number: formData.phone_number || undefined
+        role: 'CUSTOMER' as const,
+        phone_number: formData.phone_number || undefined,
+        accept_terms: formData.accept_terms
       };
 
-      // Add washer-specific fields if role is WASHER
-      if (formData.role === 'WASHER') {
-        // For washers, add the washer-specific fields that should be in the UserCreate model
-        if (formData.cnic_id) userData.cnic_id = formData.cnic_id;
-        if (formData.service_area) userData.service_area = formData.service_area;
-
-        // Only send vehicle_details if ALL required fields are filled (to ensure proper schema)
-        const { make, model, license_plate } = formData.vehicle_details;
-        if (make && model && license_plate) {
-          // Send complete vehicle details
-          userData.vehicle_details = {
-            make,
-            model,
-            license_plate
-          };
-        }
-      }
-
-      // Use the auth service function which handles the correct endpoint based on role
       const result = await registerUser(userData);
 
       // Show success message and redirect to email verification
       alert('Registration successful! Please check your email for verification instructions.');
-      // Redirect to email verification page with user ID and email
       router.push(`/verify-email?email=${encodeURIComponent(formData.email)}&userId=${encodeURIComponent(result.user_id)}`);
     } catch (err: any) {
       let errorMessage = 'Registration failed. Please try again.';
@@ -103,8 +76,7 @@ const RegisterPage = () => {
         errorMessage = err;
       }
       setError(errorMessage);
-      console.error('Registration error details:', err);
-      console.error('Registration error message:', errorMessage);
+      console.error('Registration error:', err);
     } finally {
       setLoading(false);
     }
@@ -186,132 +158,9 @@ const RegisterPage = () => {
             </div>
 
             <div>
-              <label htmlFor="role" className="block text-sm font-medium text-primary">
-                Account Type
-              </label>
-              <div className="mt-1">
-                <select
-                  id="role"
-                  name="role"
-                  value={formData.role}
-                  onChange={handleChange}
-                  className="appearance-none block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-secondary focus:border-secondary sm:text-sm"
-                >
-                  <option value="CUSTOMER">Customer</option>
-                  <option value="WASHER">Washer</option>
-                </select>
-              </div>
-              {formData.role === 'WASHER' && (
-                <>
-                  <p className="mt-2 text-sm text-primary">
-                    Note: Washer accounts require admin approval before activation.
-                  </p>
-                  <div className="mt-4">
-                    <label htmlFor="cnic_id" className="block text-sm font-medium text-primary">
-                      CNIC ID (for verification)
-                    </label>
-                    <div className="mt-1">
-                      <input
-                        id="cnic_id"
-                        name="cnic_id"
-                        type="text"
-                        value={formData.cnic_id}
-                        onChange={handleChange}
-                        className="appearance-none block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-secondary focus:border-secondary sm:text-sm"
-                        placeholder="e.g., 12345-6789012-3"
-                      />
-                    </div>
-                  </div>
-                  <div className="mt-4">
-                    <label htmlFor="service_area" className="block text-sm font-medium text-primary">
-                      Service Area
-                    </label>
-                    <div className="mt-1">
-                      <input
-                        id="service_area"
-                        name="service_area"
-                        type="text"
-                        value={formData.service_area}
-                        onChange={handleChange}
-                        className="appearance-none block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-secondary focus:border-secondary sm:text-sm"
-                        placeholder="e.g., Downtown, Karachi"
-                      />
-                    </div>
-                  </div>
-                  <div className="mt-4">
-                    <label htmlFor="vehicle_make" className="block text-sm font-medium text-primary">
-                      Vehicle Make
-                    </label>
-                    <div className="mt-1">
-                      <input
-                        id="vehicle_make"
-                        name="vehicle_make"
-                        type="text"
-                        value={formData.vehicle_details?.make || ''}
-                        onChange={(e) => {
-                          setFormData({
-                            ...formData,
-                            vehicle_details: {
-                              ...formData.vehicle_details,
-                              make: e.target.value
-                            }
-                          });
-                        }}
-                        className="appearance-none block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-secondary focus:border-secondary sm:text-sm"
-                        placeholder="e.g., Toyota"
-                      />
-                    </div>
-                  </div>
-                  <div className="mt-4">
-                    <label htmlFor="vehicle_model" className="block text-sm font-medium text-primary">
-                      Vehicle Model
-                    </label>
-                    <div className="mt-1">
-                      <input
-                        id="vehicle_model"
-                        name="vehicle_model"
-                        type="text"
-                        value={formData.vehicle_details?.model || ''}
-                        onChange={(e) => {
-                          setFormData({
-                            ...formData,
-                            vehicle_details: {
-                              ...formData.vehicle_details,
-                              model: e.target.value
-                            }
-                          });
-                        }}
-                        className="appearance-none block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-secondary focus:border-secondary sm:text-sm"
-                        placeholder="e.g., Hiace"
-                      />
-                    </div>
-                  </div>
-                  <div className="mt-4">
-                    <label htmlFor="license_plate" className="block text-sm font-medium text-primary">
-                      License Plate
-                    </label>
-                    <div className="mt-1">
-                      <input
-                        id="license_plate"
-                        name="license_plate"
-                        type="text"
-                        value={formData.vehicle_details?.license_plate || ''}
-                        onChange={(e) => {
-                          setFormData({
-                            ...formData,
-                            vehicle_details: {
-                              ...formData.vehicle_details,
-                              license_plate: e.target.value
-                            }
-                          });
-                        }}
-                        className="appearance-none block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-secondary focus:border-secondary sm:text-sm"
-                        placeholder="e.g., ABC-123"
-                      />
-                    </div>
-                  </div>
-                </>
-              )}
+              <p className="text-sm text-primary bg-blue-50 p-3 rounded">
+                <strong>Note:</strong> This registration is for customers only. Washer accounts must be created by an administrator. If you are a washer, please contact the admin.
+              </p>
             </div>
 
             <div>

@@ -27,7 +27,7 @@ export const useAuth = () => {
           // If server-side auth passes, get the user and verify admin role
           if (isServerAuthenticated) {
             const user = getCurrentUser();
-            const isAdmin = user?.role === 'ADMIN' || user?.role === 'admin' || user?.role === 'Admin';
+            const isAdmin = user?.role === 'ADMIN';
 
             setAuthState({
               isAuthenticated: isAdmin,
@@ -43,7 +43,7 @@ export const useAuth = () => {
           const user = getCurrentUser();
 
           const isLocalStorageAuth = !!token && !!user;
-          const isAdmin = user?.role === 'ADMIN' || user?.role === 'admin' || user?.role === 'Admin';
+          const isAdmin = user?.role === 'ADMIN';
 
           setAuthState({
             isAuthenticated: isLocalStorageAuth && isAdmin,
@@ -57,7 +57,7 @@ export const useAuth = () => {
           const user = getCurrentUser();
 
           const isLocalStorageAuth = !!token && !!user;
-          const isAdmin = user?.role === 'ADMIN' || user?.role === 'admin' || user?.role === 'Admin';
+          const isAdmin = user?.role === 'ADMIN';
 
           setAuthState({
             isAuthenticated: isLocalStorageAuth && isAdmin,

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import Link from 'next/link';
 import LayoutWrapper from '../components/layout/layout-wrapper';
 import { Booking } from '@/lib/types';
 import { useFeedback } from '../context/feedback-context';
@@ -19,35 +20,44 @@ export default function BookingsPage() {
   const [cancelingBookingId, setCancelingBookingId] = useState<string | null>(null);
   const { showFeedbackForm } = useFeedback();
 
+  // Separate arrays for filtering (computed from bookings)
+  const upcomingBookings: BookingWithService[] = [];
+  const pastBookings: BookingWithService[] = [];
+
   // Fetch bookings from the backend API
   useEffect(() => {
     const fetchBookings = async () => {
       try {
         setLoading(true);
-        // In a real application, we would use the authenticated user's ID
-        // For now, we'll use a mock customer ID to represent the current user
-        // In a real app, this would come from the user's authentication token
-        const mockCustomerId = '123e4567-e89b-12d3-a456-426614174000';
 
-        // We'll use the admin endpoint for now, but in a real app we'd have a user-specific endpoint
-        // This would typically be something like /api/v1/users/{userId}/bookings
-        const response = await fetch('http://localhost:8000/api/v1/admin/bookings');
+        // Check if user is authenticated first
+        const token = localStorage.getItem('access_token');
+        if (!token) {
+          // For non-authenticated users, don't show an error but allow the animated UI to show
+          setLoading(false);
+          return;
+        }
+
+        const response = await fetch('http://localhost:8000/api/v1/bookings/user', {
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+        });
 
         if (!response.ok) {
+          if (response.status === 401) {
+            setError('Please log in to view your bookings');
+            return;
+          }
           throw new Error('Failed to fetch bookings');
         }
 
         const result = await response.json();
         const fetchedBookings = result.data || [];
 
-        // Filter bookings to only include those belonging to the current user (mock)
-        // In a real app, the backend would handle this filtering
-        const userBookings = fetchedBookings.filter((booking: any) =>
-          booking.customer_id === mockCustomerId || mockCustomerId === '123e4567-e89b-12d3-a456-426614174000' // For demo purposes
-        );
-
         // Transform the booking data to match the expected format
-        const transformedBookings: BookingWithService[] = userBookings
+        const transformedBookings: BookingWithService[] = fetchedBookings
           .filter((booking: any) => booking.status !== 'CANCELLED') // Filter out cancelled bookings
           .map((booking: any) => ({
             id: booking.id,
@@ -96,9 +106,15 @@ export default function BookingsPage() {
     try {
       setCancelingBookingId(bookingId);
 
+      const token = localStorage.getItem('access_token');
+      if (!token) {
+        throw new Error('Authentication token not found. Please log in again.');
+      }
+
       const response = await fetch(`http://localhost:8000/api/v1/bookings/${bookingId}/cancel`, {
         method: 'PUT',
         headers: {
+          'Authorization': `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
       });
@@ -122,10 +138,38 @@ export default function BookingsPage() {
     }
   };
 
-  // Separate bookings into upcoming and past based on booking date
+  // Separate bookings into upcoming and past based on booking date and status
+  // Logic:
+  // - COMPLETED bookings go to past regardless of date
+  // - CANCELLED bookings are filtered out earlier, so we don't need to worry about them here
+  // - All other bookings are categorized by date only
   const currentDate = new Date();
-  const upcomingBookings = bookings.filter(booking => new Date(booking.booking_date) >= currentDate);
-  const pastBookings = bookings.filter(booking => new Date(booking.booking_date) < currentDate);
+
+  // Clear the arrays before populating
+  upcomingBookings.length = 0;
+  pastBookings.length = 0;
+
+  // Process each booking individually to ensure no overlap
+  bookings.forEach(booking => {
+    // If status is COMPLETED, it goes to past regardless of date
+    if (booking.status === 'COMPLETED') {
+      pastBookings.push(booking);
+    } else {
+      // For non-COMPLETED bookings, categorize by date only
+      // Note: CANCELLED bookings are already filtered out at the data fetching level (line 57)
+      const bookingDate = new Date(booking.booking_date);
+
+      if (bookingDate >= currentDate) {
+        upcomingBookings.push(booking);
+      } else {
+        pastBookings.push(booking);
+      }
+    }
+  });
+
+  // Sort the arrays
+  upcomingBookings.sort((a, b) => new Date(a.booking_date).getTime() - new Date(b.booking_date).getTime()); // Sort upcoming bookings by date (earliest first)
+  pastBookings.sort((a, b) => new Date(b.booking_date).getTime() - new Date(a.booking_date).getTime()); // Sort past bookings by date (most recent first)
 
   // Animation effect for search to cross (infinite loop)
   useEffect(() => {
@@ -206,7 +250,7 @@ export default function BookingsPage() {
 
   return (
     <LayoutWrapper>
-      <div className="min-h-screen bg-background pt-4">
+      <div className="min-h-screen bg-gradient-to-b from-blue-50 via-white to-gray-50 pt-4">
         <div className="container mx-auto px-4">
           <h1 className="text-2xl font-bold mb-6">My Bookings</h1>
 
@@ -332,129 +376,125 @@ export default function BookingsPage() {
                   </p>
                 </div>
               ) : (
-                (activeTab === 'upcoming' ? upcomingBookings : pastBookings).map((booking) => (
-                  <div
-                    key={booking.id}
-                    className="bg-white rounded-xl p-5 shadow-md border border-gray-200 transition-all duration-200 hover:shadow-lg"
-                  >
-                    <div className="flex justify-between items-start">
-                      <div className="flex-1">
-                        <div className="flex items-center gap-3 mb-2">
-                          <h3 className="font-bold text-lg text-gray-800">{booking.service}</h3>
-                          <span className={`px-3 py-1 rounded-full text-xs font-medium ${
-                            booking.status === 'PENDING' || booking.status === 'CONFIRMED'
-                              ? 'bg-blue-100 text-blue-800'
-                              : booking.status === 'COMPLETED'
-                              ? 'bg-green-100 text-green-800'
-                              : booking.status === 'CANCELLED'
-                              ? 'bg-red-100 text-red-800'
-                              : 'bg-gray-100 text-gray-800'
-                          }`}>
-                            {booking.status}
-                          </span>
-                        </div>
+                (activeTab === 'upcoming' ? upcomingBookings : pastBookings).map((booking: BookingWithService) => (
+                  <Link href={`/bookings/${booking.id}`} key={booking.id} className="block">
+                    <div
+                      className="bg-white rounded-2xl p-6 shadow-lg border border-gray-100 transition-all duration-300 hover:shadow-xl hover:-translate-y-1 cursor-pointer group"
+                    >
+                      <div className="flex justify-between items-start">
+                        <div className="flex-1">
+                          <div className="flex items-center gap-3 mb-3">
+                            <h3 className="font-bold text-xl text-gray-900 group-hover:text-primary transition-colors">{booking.service_type}</h3>
+                            <span className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                              booking.status === 'PENDING' || booking.status === 'ASSIGNED' || booking.status === 'ACCEPTED'
+                                ? 'bg-blue-100 text-blue-800'
+                                : booking.status === 'COMPLETED'
+                                ? 'bg-green-100 text-green-800'
+                                : booking.status === 'CANCELLED'
+                                ? 'bg-red-100 text-red-800'
+                                : 'bg-gray-100 text-gray-800'
+                            }`}>
+                              {booking.status}
+                            </span>
+                          </div>
 
-                        <div className="flex items-center text-gray-600 mb-3">
-                          <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
-                          </svg>
-                          <span className="text-sm">{booking.date} at {booking.time}</span>
-                        </div>
-
-                        {/* Display selected services/subcategories */}
-                        {booking.selected_services && booking.selected_services.length > 0 && (
-                          <div className="mb-3">
-                            <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Selected Services:</p>
-                            <div className="flex flex-wrap gap-1">
-                              {booking.selected_services.map((service: any, index: number) => (
-                                <span
-                                  key={index}
-                                  className="inline-block bg-blue-50 text-blue-700 text-xs px-2 py-1 rounded-full border border-blue-200"
-                                >
-                                  {typeof service === 'string' ? service : (service.name || service.service_name || 'Service')}
-                                </span>
-                              ))}
+                          <div className="flex items-center text-gray-700 mb-4">
+                            <div className="flex items-center">
+                              <svg className="w-5 h-5 mr-2 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+                              </svg>
+                              <span className="text-base font-medium">
+                                {booking.date || (booking.booking_date ? new Date(booking.booking_date).toLocaleDateString() : 'N/A')}
+                              </span>
+                              <span className="mx-2 text-gray-400">•</span>
+                              <span className="text-base font-medium">
+                                {booking.time || 'N/A'}
+                              </span>
                             </div>
                           </div>
-                        )}
 
-                        <div className="flex items-center text-gray-600 text-sm">
-                          <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 14v3m4-3v3m4-3v3M3 21h18M3 10h18M3 7l9-4 9 4M4 10h16v11H4V10z"></path>
-                          </svg>
-                          <span className="capitalize">{booking.vehicle_type}</span>
-                        </div>
-                      </div>
+                          {/* Display selected services/subcategories */}
+                          {booking.selected_services && booking.selected_services.length > 0 && (
+                            <div className="mb-4">
+                              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Selected Services:</p>
+                              <div className="flex flex-wrap gap-2">
+                                {booking.selected_services.map((service: any, index: number) => (
+                                  <span
+                                    key={index}
+                                    className="inline-block bg-gradient-to-r from-blue-50 to-indigo-50 text-blue-700 text-xs px-3 py-1.5 rounded-full border border-blue-200 shadow-sm"
+                                  >
+                                    {typeof service === 'string' ? service : (service.name || service.service_name || 'Service')}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
 
-                      <div className="flex flex-col items-end ml-4">
-                        {/* Action buttons */}
-                        <div className="flex flex-col gap-2">
-                          {/* Regenerate button for all bookings */}
-                          <button
-                            onClick={() => {
-                              // Navigate to book page with booking details for regeneration
-                              const bookingDetails = {
-                                service_type: booking.service_type,
-                                vehicle_type: booking.vehicle_type,
-                                selected_services: booking.selected_services,
-                                total_amount: booking.total_amount,
-                              };
-                              window.location.href = `/book?regenerate=${encodeURIComponent(JSON.stringify(bookingDetails))}`;
-                            }}
-                            className="px-3 py-1.5 bg-secondary text-primary text-xs rounded-lg hover:bg-primary hover:text-secondary transition-colors flex items-center gap-1"
-                          >
-                            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+                          <div className="flex items-center text-gray-700 text-base font-medium">
+                            <svg className="w-5 h-5 mr-2 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 14v3m4-3v3m4-3v3M3 21h18M3 10h18M3 7l9-4 9 4M4 10h16v11H4V10z"></path>
                             </svg>
-                            Regenerate
-                          </button>
+                            <span className="capitalize">{booking.vehicle_type}</span>
+                          </div>
+                        </div>
 
-                          {/* Cancel button for pending bookings */}
-                          {booking.status === 'PENDING' && (
-                            <button
-                              onClick={() => handleCancelBooking(booking.id)}
-                              disabled={cancelingBookingId === booking.id}
-                              className={`px-3 py-1.5 text-xs rounded-lg transition-colors flex items-center gap-1 ${
-                                cancelingBookingId === booking.id
-                                  ? 'bg-gray-200 text-gray-500 cursor-not-allowed'
-                                  : 'bg-red-100 text-red-700 hover:bg-red-200'
-                              }`}
-                            >
-                              {cancelingBookingId === booking.id ? (
-                                <>
-                                  <svg className="w-3 h-3 animate-spin" fill="none" viewBox="0 0 24 24">
-                                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                                  </svg>
-                                  Canceling...
-                                </>
-                              ) : (
-                                <>
-                                  <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
-                                  </svg>
-                                  Cancel
-                                </>
-                              )}
-                            </button>
-                          )}
+                        <div className="flex flex-col items-end ml-4">
+                          {/* Action buttons - only show on the main bookings page, not in the detail view */}
+                          <div className="flex flex-col gap-3">
 
-                          {/* Feedback button for completed bookings */}
-                          {booking.status === 'COMPLETED' && (
-                            <button
-                              onClick={() => showFeedbackForm(booking.id)}
-                              className="px-3 py-1.5 bg-primary text-white text-xs rounded-lg hover:bg-secondary transition-colors flex items-center gap-1"
-                            >
-                              <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"></path>
-                              </svg>
-                              Rate Service
-                            </button>
-                          )}
+                            {/* Cancel button for pending bookings */}
+                            {booking.status === 'PENDING' && (
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation(); // Prevent navigation to detail page
+                                  handleCancelBooking(booking.id);
+                                }}
+                                disabled={cancelingBookingId === booking.id}
+                                className={`px-4 py-2 text-sm font-medium rounded-lg transition-all duration-300 shadow-md hover:shadow-lg min-w-[100px] flex items-center justify-center gap-2 ${
+                                  cancelingBookingId === booking.id
+                                    ? 'bg-gray-200 text-gray-500 cursor-not-allowed'
+                                    : 'bg-gradient-to-r from-red-500 to-red-600 text-white hover:from-red-600 hover:to-red-700'
+                                }`}
+                              >
+                                {cancelingBookingId === booking.id ? (
+                                  <>
+                                    <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                    </svg>
+                                    Canceling...
+                                  </>
+                                ) : (
+                                  <>
+                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                                    </svg>
+                                    Cancel
+                                  </>
+                                )}
+                              </button>
+                            )}
+
+                            {/* Feedback button for completed bookings */}
+                            {booking.status === 'COMPLETED' && (
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation(); // Prevent navigation to detail page
+                                  showFeedbackForm(booking.id);
+                                }}
+                                className="px-4 py-2 bg-gradient-to-r from-primary to-blue-500 text-white text-sm font-medium rounded-lg hover:from-blue-500 hover:to-primary hover:text-white transition-all duration-300 shadow-md hover:shadow-lg flex items-center gap-2 min-w-[100px]"
+                              >
+                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"></path>
+                                </svg>
+                                Rate Service
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </div>
-                  </div>
+                  </Link>
                 ))
               )}
             </div>

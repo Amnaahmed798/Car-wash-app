@@ -9,6 +9,7 @@ from fastapi import Depends
 from .models.database_models import Service, Pricing
 from .models.auth_models import User, Booking
 from .models.booking_assignment import BookingAssignment
+from .models.extension_request import ExtensionRequest
 
 # Set up logger
 logger = logging.getLogger(__name__)

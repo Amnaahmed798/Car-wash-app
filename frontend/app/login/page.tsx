@@ -59,21 +59,29 @@ const LoginPage = () => {
       console.log('Stored access_token:', !!localStorage.getItem('access_token'));
       console.log('Stored user:', localStorage.getItem('user'));
 
-      // Redirect based on user role
-      switch (result.user.role) {
-        case 'ADMIN':
-          console.log('Redirecting to admin panel');
-          router.push('/admin');
-          break;
-        case 'WASHER':
-          console.log('Redirecting to washer dashboard');
-          router.push('/washer/dashboard');
-          break;
-        case 'CUSTOMER':
-        default:
-          console.log('Redirecting to home page');
-          router.push('/');
-          break;
+      // Check if there are saved booking details
+      const savedBookingDetails = localStorage.getItem('booking_details');
+
+      if (savedBookingDetails) {
+        // If there are saved booking details, go to checkout page
+        router.push('/book/checkout');
+      } else {
+        // Otherwise, redirect based on user role
+        switch (result.user.role) {
+          case 'ADMIN':
+            console.log('Redirecting to admin panel');
+            router.push('/admin');
+            break;
+          case 'WASHER':
+            console.log('Redirecting to washer dashboard');
+            router.push('/washer/dashboard');
+            break;
+          case 'CUSTOMER':
+          default:
+            console.log('Redirecting to home page');
+            router.push('/');
+            break;
+        }
       }
     } catch (err: any) {
       let errorMessage = 'Invalid email or password. Please try again.';

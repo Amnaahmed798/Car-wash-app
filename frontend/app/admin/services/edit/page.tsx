@@ -470,7 +470,7 @@ export default function EditServices() {
                         <Input
                           type="number"
                           value={selectedService.parent_service_id || ''}
-                          onChange={(e) => setSelectedService({...selectedService, parent_service_id: e.target.value ? parseInt(e.target.value) : null})}
+                          onChange={(e) => setSelectedService({...selectedService, parent_service_id: e.target.value ? parseInt(e.target.value) : undefined})}
                           placeholder={
                             selectedService.service_type === 'main_service' ? 'Main services have no parent' :
                             selectedService.service_type === 'head_category' ? 'Main service ID required' :

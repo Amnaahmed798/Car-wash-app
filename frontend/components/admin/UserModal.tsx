@@ -12,7 +12,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Checkbox } from '@/components/ui/checkbox';
 import { createUser, updateUser } from '@/lib/api';
 
 interface UserModalProps {
@@ -28,11 +27,14 @@ export default function UserModal({ isOpen, onClose, user, onSave }: UserModalPr
     email: '',
     role: 'CUSTOMER',
     status: 'ACTIVE',
-    email_verified: false,
     phone_number: '',
     cnic_id: '',
     service_area: '',
-    vehicle_details: '',
+    vehicle_details: {
+      make: '',
+      model: '',
+      license_plate: ''
+    },
     password: ''
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -40,17 +42,24 @@ export default function UserModal({ isOpen, onClose, user, onSave }: UserModalPr
 
   useEffect(() => {
     if (user) {
-      // Editing existing user
+      // Editing existing user - parse vehicle_details if it's a dict
+      let vehicle_details = { make: '', model: '', license_plate: '' };
+      if (user.vehicle_details && typeof user.vehicle_details === 'object') {
+        vehicle_details = {
+          make: user.vehicle_details.get('make', '') || user.vehicle_details.get('vehicle_type', '') || '',
+          model: user.vehicle_details.get('model', '') || user.vehicle_details.get('vehicle_model', '') || '',
+          license_plate: user.vehicle_details.get('license_plate', '') || ''
+        };
+      }
       setFormData({
         full_name: user.full_name || '',
         email: user.email || '',
         role: user.role || 'CUSTOMER',
         status: user.status || 'ACTIVE',
-        email_verified: user.email_verified || false,
         phone_number: user.phone_number || '',
         cnic_id: user.cnic_id || '',
         service_area: user.service_area || '',
-        vehicle_details: user.vehicle_details || '',
+        vehicle_details,
         password: '' // Don't prefill password for security
       });
     } else {
@@ -60,11 +69,14 @@ export default function UserModal({ isOpen, onClose, user, onSave }: UserModalPr
         email: '',
         role: 'CUSTOMER',
         status: 'ACTIVE',
-        email_verified: false,
         phone_number: '',
         cnic_id: '',
         service_area: '',
-        vehicle_details: '',
+        vehicle_details: {
+          make: '',
+          model: '',
+          license_plate: ''
+        },
         password: ''
       });
       setErrors({});
@@ -249,29 +261,68 @@ export default function UserModal({ isOpen, onClose, user, onSave }: UserModalPr
               name="service_area"
               value={formData.service_area}
               onChange={handleChange}
-              placeholder="Enter service area"
+              placeholder="Enter service area (e.g., Downtown, Karachi)"
             />
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="vehicle_details">Vehicle Details</Label>
-            <Input
-              id="vehicle_details"
-              name="vehicle_details"
-              value={formData.vehicle_details}
-              onChange={handleChange}
-              placeholder="Enter vehicle details"
-            />
-          </div>
-
-          <div className="flex items-center space-x-2">
-            <Checkbox
-              id="email_verified"
-              name="email_verified"
-              checked={formData.email_verified}
-              onCheckedChange={(checked) => handleSelectChange('email_verified', String(checked))}
-            />
-            <Label htmlFor="email_verified">Email Verified</Label>
+            <Label htmlFor="vehicle_make">Vehicle Details</Label>
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <Label htmlFor="vehicle_make" className="text-xs font-medium">Make</Label>
+                <Input
+                  id="vehicle_make"
+                  name="vehicle_make"
+                  value={formData.vehicle_details.make}
+                  onChange={(e) => {
+                    setFormData({
+                      ...formData,
+                      vehicle_details: {
+                        ...formData.vehicle_details,
+                        make: e.target.value
+                      }
+                    });
+                  }}
+                  placeholder="e.g., Toyota"
+                />
+              </div>
+              <div>
+                <Label htmlFor="vehicle_model" className="text-xs font-medium">Model</Label>
+                <Input
+                  id="vehicle_model"
+                  name="vehicle_model"
+                  value={formData.vehicle_details.model}
+                  onChange={(e) => {
+                    setFormData({
+                      ...formData,
+                      vehicle_details: {
+                        ...formData.vehicle_details,
+                        model: e.target.value
+                      }
+                    });
+                  }}
+                  placeholder="e.g., Hiace"
+                />
+              </div>
+              <div>
+                <Label htmlFor="vehicle_license_plate" className="text-xs font-medium">License Plate</Label>
+                <Input
+                  id="vehicle_license_plate"
+                  name="vehicle_license_plate"
+                  value={formData.vehicle_details.license_plate}
+                  onChange={(e) => {
+                    setFormData({
+                      ...formData,
+                      vehicle_details: {
+                        ...formData.vehicle_details,
+                        license_plate: e.target.value
+                      }
+                    });
+                  }}
+                  placeholder="e.g., ABC-123"
+                />
+              </div>
+            </div>
           </div>
 
           {errors.submit && (

@@ -1,0 +1,531 @@
+openapi: 3.0.3
+info:
+  title: Washer Dashboard API
+  description: API for the washer dashboard functionality in the Sandpiper Car Washing App
+  version: 1.0.0
+servers:
+  - url: http://localhost:8000/api/v1
+    description: Development server
+  - url: https://api.sandpiper-carwash.com/api/v1
+    description: Production server
+paths:
+  /washer/dashboard:
+    get:
+      summary: Get washer dashboard overview
+      description: Retrieve dashboard summary data for the authenticated washer
+      tags:
+        - Washer Dashboard
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Dashboard overview data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WasherDashboardResponse'
+        '401':
+          description: Unauthorized - Invalid or missing JWT token
+        '403':
+          description: Forbidden - User is not a washer
+        '500':
+          description: Internal server error
+  /washer/bookings:
+    get:
+      summary: Get washer bookings
+      description: Retrieve all bookings assigned to the authenticated washer
+      tags:
+        - Washer Bookings
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          description: Filter bookings by status
+          required: false
+          schema:
+            $ref: '#/components/schemas/BookingStatus'
+        - name: limit
+          in: query
+          description: Limit number of results
+          required: false
+          schema:
+            type: integer
+            default: 20
+        - name: offset
+          in: query
+          description: Offset for pagination
+          required: false
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: List of bookings
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "success"
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Booking'
+        '401':
+          description: Unauthorized - Invalid or missing JWT token
+        '403':
+          description: Forbidden - User is not a washer
+        '500':
+          description: Internal server error
+  /washer/bookings/{bookingId}/status:
+    put:
+      summary: Update booking status
+      description: Update the status of a booking assigned to the authenticated washer
+      tags:
+        - Washer Bookings
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          description: ID of the booking to update
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  $ref: '#/components/schemas/BookingStatus'
+              required:
+                - status
+      responses:
+        '200':
+          description: Booking status updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+        '400':
+          description: Invalid status transition or bad request
+        '401':
+          description: Unauthorized - Invalid or missing JWT token
+        '403':
+          description: Forbidden - User is not the assigned washer
+        '404':
+          description: Booking not found
+        '500':
+          description: Internal server error
+  /washer/earnings:
+    get:
+      summary: Get washer earnings
+      description: Retrieve earnings data for the authenticated washer
+      tags:
+        - Washer Earnings
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: period
+          in: query
+          description: Time period for earnings (daily, weekly, monthly)
+          required: false
+          schema:
+            type: string
+            enum: [daily, weekly, monthly]
+            default: monthly
+        - name: start_date
+          in: query
+          description: Start date for earnings period
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: end_date
+          in: query
+          description: End date for earnings period
+          required: false
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Earnings data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EarningsResponse'
+        '401':
+          description: Unauthorized - Invalid or missing JWT token
+        '403':
+          description: Forbidden - User is not a washer
+        '500':
+          description: Internal server error
+  /washer/profile:
+    get:
+      summary: Get washer profile
+      description: Retrieve profile information for the authenticated washer
+      tags:
+        - Washer Profile
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Washer profile data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WasherProfile'
+        '401':
+          description: Unauthorized - Invalid or missing JWT token
+        '403':
+          description: Forbidden - User is not a washer
+        '500':
+          description: Internal server error
+    put:
+      summary: Update washer profile
+      description: Update profile information for the authenticated washer
+      tags:
+        - Washer Profile
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateWasherProfileRequest'
+      responses:
+        '200':
+          description: Profile updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WasherProfile'
+        '400':
+          description: Invalid data provided
+        '401':
+          description: Unauthorized - Invalid or missing JWT token
+        '403':
+          description: Forbidden - User is not a washer
+        '500':
+          description: Internal server error
+  /washer/availability:
+    put:
+      summary: Update washer availability
+      description: Update the availability status of the authenticated washer
+      tags:
+        - Washer Profile
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAvailabilityRequest'
+      responses:
+        '200':
+          description: Availability updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AvailabilityStatus'
+        '400':
+          description: Invalid availability status
+        '401':
+          description: Unauthorized - Invalid or missing JWT token
+        '403':
+          description: Forbidden - User is not a washer
+        '500':
+          description: Internal server error
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    WasherDashboardResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: "success"
+        data:
+          type: object
+          properties:
+            total_bookings:
+              type: integer
+              example: 42
+            active_bookings:
+              type: integer
+              example: 5
+            completed_bookings:
+              type: integer
+              example: 37
+            lifetime_earnings:
+              type: number
+              format: float
+              example: 12500.00
+            pending_bookings_count:
+              type: integer
+              example: 2
+            pending_earnings_amount:
+              type: number
+              format: float
+              example: 850.00
+            availability_status:
+              type: string
+              example: "online"
+            bookings:
+              type: array
+              items:
+                $ref: '#/components/schemas/Booking'
+            earnings_summary:
+              $ref: '#/components/schemas/EarningsSummary'
+    Booking:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "123e4567-e89b-12d3-a456-426614174000"
+        customer_id:
+          type: string
+          format: uuid
+          example: "987e6543-e21b-12d3-a456-426614174999"
+        customer_name:
+          type: string
+          example: "Ahmad Ali"
+        car_details:
+          type: string
+          example: "Toyota Camry 2022, White"
+        service_type:
+          type: string
+          example: "Premium Wash"
+        vehicle_type:
+          type: string
+          enum: [sedan, suv, hatchback, bike]
+          example: "sedan"
+        status:
+          $ref: '#/components/schemas/BookingStatus'
+        booking_date:
+          type: string
+          format: date-time
+          example: "2026-01-23T10:30:00Z"
+        assigned_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2026-01-23T09:15:00Z"
+        accepted_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2026-01-23T09:20:00Z"
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+        total_amount:
+          type: number
+          format: float
+          example: 120.00
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-01-23T08:00:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-01-23T09:20:00Z"
+    BookingStatus:
+      type: string
+      enum: [PENDING, ACCEPTED, IN_PROGRESS, COMPLETED, CANCELLED]
+    EarningsResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: "success"
+        data:
+          type: object
+          properties:
+            summary:
+              $ref: '#/components/schemas/EarningsSummary'
+            breakdown:
+              type: array
+              items:
+                $ref: '#/components/schemas/MonthlyEarnings'
+            details:
+              type: array
+              items:
+                $ref: '#/components/schemas/EarningEntry'
+    EarningsSummary:
+      type: object
+      properties:
+        lifetime_earnings:
+          type: number
+          format: float
+          example: 12500.00
+        current_month_earnings:
+          type: number
+          format: float
+          example: 1800.00
+        pending_earnings:
+          type: number
+          format: float
+          example: 850.00
+        received_earnings:
+          type: number
+          format: float
+          example: 11650.00
+        currency:
+          type: string
+          example: "SAR"
+    MonthlyEarnings:
+      type: object
+      properties:
+        month_year:
+          type: string
+          example: "January 2026"
+        total_earnings:
+          type: number
+          format: float
+          example: 1800.00
+        amount_received:
+          type: number
+          format: float
+          example: 1200.00
+        amount_pending:
+          type: number
+          format: float
+          example: 600.00
+        payment_status:
+          $ref: '#/components/schemas/PaymentStatus'
+    PaymentStatus:
+      type: string
+      enum: [PAID, PARTIALLY_PAID, PENDING]
+    EarningEntry:
+      type: object
+      properties:
+        booking_id:
+          type: string
+          format: uuid
+          example: "123e4567-e89b-12d3-a456-426614174000"
+        service_name:
+          type: string
+          example: "Premium Wash"
+        completion_date:
+          type: string
+          format: date-time
+          example: "2026-01-22T15:30:00Z"
+        amount_earned:
+          type: number
+          format: float
+          example: 120.00
+        payment_status:
+          $ref: '#/components/schemas/PaymentStatus'
+        payment_date:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+    WasherProfile:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "abc12345-6789-efgh-ijkl-mnopqrstuvwx"
+        full_name:
+          type: string
+          example: "Mohamed Hassan"
+        email:
+          type: string
+          format: email
+          example: "mohamed.hassan@example.com"
+        phone_number:
+          type: string
+          example: "+966501234567"
+        profile_picture:
+          type: string
+          format: uri
+          nullable: true
+          example: "https://example.com/uploads/profiles/mohamed.jpg"
+        vehicle_details:
+          $ref: '#/components/schemas/VehicleDetails'
+        service_area:
+          type: string
+          example: "Riyadh, Saudi Arabia"
+        created_at:
+          type: string
+          format: date-time
+          example: "2025-12-01T10:00:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-01-15T14:30:00Z"
+    VehicleDetails:
+      type: object
+      properties:
+        vehicle_type:
+          type: string
+          example: "Van"
+        vehicle_model:
+          type: string
+          example: "Toyota Hiace 2023"
+        equipment:
+          type: array
+          items:
+            type: string
+          example: ["Pressure washer", "Vacuum cleaner", "Microfiber towels"]
+        license_plate:
+          type: string
+          example: "ABC 1234"
+    UpdateWasherProfileRequest:
+      type: object
+      properties:
+        full_name:
+          type: string
+          example: "Mohamed Hassan"
+        phone_number:
+          type: string
+          example: "+966501234567"
+        vehicle_details:
+          $ref: '#/components/schemas/VehicleDetails'
+        service_area:
+          type: string
+          example: "Riyadh, Saudi Arabia"
+    UpdateAvailabilityRequest:
+      type: object
+      properties:
+        is_online:
+          type: boolean
+          example: true
+        reason:
+          type: string
+          nullable: true
+          example: "Taking lunch break"
+    AvailabilityStatus:
+      type: object
+      properties:
+        is_online:
+          type: boolean
+          example: true
+        last_updated:
+          type: string
+          format: date-time
+          example: "2026-01-23T12:00:00Z"
+        reason:
+          type: string
+          nullable: true
+          example: null

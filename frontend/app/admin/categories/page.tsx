@@ -166,12 +166,12 @@ export default function CategoriesManagement() {
   if (error) return <div className="p-6 text-red-500">Error: {error}</div>;
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex justify-between items-center">
-        <h1 className="text-2xl font-bold">Categories Management</h1>
+    <div className="space-y-6 p-2 sm:p-4">
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
+        <h1 className="text-xl sm:text-2xl font-bold">Categories Management</h1>
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
           <DialogTrigger asChild>
-            <Button type="button" onClick={handleAddCategory}>
+            <Button type="button" onClick={handleAddCategory} className="text-sm h-8 sm:h-10">
               Add Category
             </Button>
           </DialogTrigger>
@@ -272,33 +272,89 @@ export default function CategoriesManagement() {
           <CardTitle>Categories</CardTitle>
         </CardHeader>
         <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Slug</TableHead>
-                <TableHead>Description</TableHead>
-                <TableHead>Parent</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {categories && Array.isArray(categories) ? (
-                categories.map((category) => (
-                  <TableRow key={category.id}>
-                    <TableCell className="font-medium">
-                      {category.parent_id ? `└─ ${category.name}` : category.name}
+          {/* Desktop Table View */}
+          <div className="hidden md:block overflow-x-auto">
+            <Table className="min-w-full">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="whitespace-nowrap">Name</TableHead>
+                  <TableHead className="whitespace-nowrap">Slug</TableHead>
+                  <TableHead className="whitespace-nowrap">Description</TableHead>
+                  <TableHead className="whitespace-nowrap">Parent</TableHead>
+                  <TableHead className="whitespace-nowrap">Status</TableHead>
+                  <TableHead className="whitespace-nowrap">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {categories && Array.isArray(categories) ? (
+                  categories.map((category) => (
+                    <TableRow key={category.id}>
+                      <TableCell className="font-medium whitespace-nowrap">
+                        {category.parent_id ? `└─ ${category.name}` : category.name}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">{category.slug}</TableCell>
+                      <TableCell className="min-w-[200px] break-words">{category.description}</TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {category.parent_id
+                          ? categories.find(c => c.id === category.parent_id)?.name
+                          : 'Root Category'
+                        }
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <span className={`px-2 py-1 rounded-full text-xs ${
+                          category.is_active
+                            ? 'bg-green-100 text-green-800'
+                            : 'bg-red-100 text-red-800'
+                        }`}>
+                          {category.is_active ? 'Active' : 'Inactive'}
+                        </span>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <div className="flex flex-col sm:flex-row sm:space-x-2 space-y-2 sm:space-y-0 min-w-[120px]">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="w-full sm:w-auto"
+                            onClick={() => handleEdit(category)}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            className="w-full sm:w-auto"
+                            onClick={() => handleDelete(category.id)}
+                          >
+                            Delete
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                ) : (
+                  <TableRow>
+                    <TableCell colSpan={6} className="text-center text-gray-500 py-8">
+                      Loading categories...
                     </TableCell>
-                    <TableCell>{category.slug}</TableCell>
-                    <TableCell className="max-w-xs truncate" title={category.description}>{category.description}</TableCell>
-                    <TableCell>
-                      {category.parent_id
-                        ? categories.find(c => c.id === category.parent_id)?.name
-                        : 'Root Category'
-                      }
-                    </TableCell>
-                    <TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+
+          {/* Mobile Card View */}
+          <div className="md:hidden space-y-4">
+            {categories && Array.isArray(categories) ? (
+              categories.map((category) => (
+                <div key={category.id} className="border rounded-lg p-4 bg-white">
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <div className="font-medium">
+                        {category.parent_id ? `└─ ${category.name}` : category.name}
+                      </div>
+                      <div className="text-sm text-gray-600 mt-1">{category.description}</div>
+                    </div>
+                    <div className="flex space-x-2">
                       <span className={`px-2 py-1 rounded-full text-xs ${
                         category.is_active
                           ? 'bg-green-100 text-green-800'
@@ -306,36 +362,41 @@ export default function CategoriesManagement() {
                       }`}>
                         {category.is_active ? 'Active' : 'Inactive'}
                       </span>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex space-x-2">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => handleEdit(category)}
-                        >
-                          Edit
-                        </Button>
-                        <Button
-                          variant="destructive"
-                          size="sm"
-                          onClick={() => handleDelete(category.id)}
-                        >
-                          Delete
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))
-              ) : (
-                <TableRow>
-                  <TableCell colSpan={6} className="text-center text-gray-500 py-8">
-                    Loading categories...
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
+                    </div>
+                  </div>
+                  <div className="mt-2 text-sm">
+                    <div>Slug: {category.slug}</div>
+                    <div>Parent: {category.parent_id
+                      ? categories.find(c => c.id === category.parent_id)?.name
+                      : 'Root Category'
+                    }</div>
+                  </div>
+                  <div className="mt-3 flex flex-col sm:flex-row sm:space-x-2 space-y-2 sm:space-y-0">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="w-full sm:w-auto"
+                      onClick={() => handleEdit(category)}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      className="w-full sm:w-auto"
+                      onClick={() => handleDelete(category.id)}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div className="text-center text-gray-500 py-8">
+                Loading categories...
+              </div>
+            )}
+          </div>
         </CardContent>
       </Card>
     </div>

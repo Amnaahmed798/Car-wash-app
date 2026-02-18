@@ -58,7 +58,7 @@ const isAuthPage = currentPath ? currentPath.startsWith('/login') || currentPath
 
 
   return (
-    <nav className="bg-white shadow-md fixed top-0 left-0 right-0 z-50">
+    <nav className="bg-gradient-to-r from-white to-gray-50 shadow-lg border-b-2 border-primary/10 fixed top-0 left-0 right-0 z-50">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
           {/* Left - Logo */}
@@ -83,16 +83,16 @@ const isAuthPage = currentPath ? currentPath.startsWith('/login') || currentPath
           <div className="flex items-center">
             {loading ? (
               // Show nothing while loading to avoid flash of wrong state
-              <div className="flex space-x-4">
+              <div className="flex space-x-3">
                 <Link
                   href="/login"
-                  className="text-sm font-medium text-gray-700 hover:text-yellow-600"
+                  className="text-sm font-semibold text-gray-700 hover:text-primary transition-colors duration-200"
                 >
                   Sign in
                 </Link>
                 <Link
                   href="/register"
-                  className="px-3 py-1 text-sm font-medium text-white bg-yellow-600 rounded-md hover:bg-yellow-700"
+                  className="px-4 py-2 text-sm font-bold text-white bg-gradient-to-r from-yellow-500 to-yellow-600 rounded-full hover:from-yellow-600 hover:to-yellow-700 shadow-md hover:shadow-lg transition-all duration-200"
                 >
                   Sign up
                 </Link>
@@ -102,7 +102,7 @@ const isAuthPage = currentPath ? currentPath.startsWith('/login') || currentPath
                 {user?.role === 'ADMIN' && (
                   <Link
                     href="/admin/dashboard"
-                    className="text-sm font-medium text-gray-700 hover:text-yellow-600"
+                    className="text-sm font-semibold text-gray-700 hover:text-primary transition-colors duration-200 px-3 py-2 rounded-lg hover:bg-gray-100"
                   >
                     Admin
                   </Link>
@@ -110,32 +110,32 @@ const isAuthPage = currentPath ? currentPath.startsWith('/login') || currentPath
                 {user?.role === 'WASHER' && (
                   <Link
                     href="/washer/dashboard"
-                    className="text-sm font-medium text-gray-700 hover:text-yellow-600"
+                    className="text-sm font-semibold text-gray-700 hover:text-primary transition-colors duration-200 px-3 py-2 rounded-lg hover:bg-gray-100"
                   >
                     Washer Dashboard
                   </Link>
                 )}
-                <div className="text-sm text-gray-700">
+                <div className="text-sm font-medium text-gray-700 bg-gray-100 px-4 py-2 rounded-lg">
                   Welcome, {user?.full_name || user?.email}
                 </div>
                 <button
                   onClick={handleLogout}
-                  className="ml-4 px-3 py-1 text-sm font-medium text-white bg-red-600 rounded-md hover:bg-red-700"
+                  className="ml-4 px-4 py-2 text-sm font-bold text-white bg-gradient-to-r from-red-500 to-red-600 rounded-full hover:from-red-600 hover:to-red-700 shadow-md hover:shadow-lg transition-all duration-200"
                 >
                   Logout
                 </button>
               </div>
             ) : !isAuthPage ? (
-              <div className="flex space-x-4">
+              <div className="flex space-x-3">
                 <Link
                   href="/login"
-                  className="text-sm font-medium text-gray-700 hover:text-yellow-600"
+                  className="text-sm font-semibold text-gray-700 hover:text-primary transition-colors duration-200"
                 >
                   Sign in
                 </Link>
                 <Link
                   href="/register"
-                  className="px-3 py-1 text-sm font-medium text-white bg-yellow-600 rounded-md hover:bg-yellow-700"
+                  className="px-4 py-2 text-sm font-bold text-white bg-gradient-to-r from-yellow-500 to-yellow-600 rounded-full hover:from-yellow-600 hover:to-yellow-700 shadow-md hover:shadow-lg transition-all duration-200"
                 >
                   Sign up
                 </Link>

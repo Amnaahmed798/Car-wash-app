@@ -106,7 +106,7 @@ export default function MembershipCheckoutPage() {
       } else {
         throw new Error('Payment initiation returned unexpected response');
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error initiating STC Pay payment:', error);
       alert(error.message || 'Failed to initiate STC Pay payment. Please try again.');
     } finally {
@@ -161,10 +161,10 @@ export default function MembershipCheckoutPage() {
 
         // After successful payment, create membership record in the backend
         const membershipData = {
-          type: selectedPlan.charAt(0).toUpperCase() + selectedPlan.slice(1), // Capitalize first letter
-          duration_months: selectedDuration,
+          type: selectedPlan ? selectedPlan.charAt(0).toUpperCase() + selectedPlan.slice(1) : 'Unknown',
+          duration_months: selectedDuration || 0,
           start_date: new Date().toISOString(),
-          end_date: new Date(Date.now() + selectedDuration * 30 * 24 * 60 * 60 * 1000).toISOString(), // Approximate end date
+          end_date: new Date(Date.now() + (selectedDuration || 0) * 30 * 24 * 60 * 60 * 1000).toISOString(), // Approximate end date
           price: parseFloat(totalPrice.replace('SAR ', '')),
           status: 'active',
           transaction_id: result.transaction_id
@@ -216,10 +216,10 @@ export default function MembershipCheckoutPage() {
         // For other payment methods, continue with the original flow
         // After successful payment, create membership record in the backend
         const membershipData = {
-          type: selectedPlan.charAt(0).toUpperCase() + selectedPlan.slice(1), // Capitalize first letter
-          duration_months: selectedDuration,
+          type: selectedPlan ? selectedPlan.charAt(0).toUpperCase() + selectedPlan.slice(1) : 'Unknown',
+          duration_months: selectedDuration || 0,
           start_date: new Date().toISOString(),
-          end_date: new Date(Date.now() + selectedDuration * 30 * 24 * 60 * 60 * 1000).toISOString(), // Approximate end date
+          end_date: new Date(Date.now() + (selectedDuration || 0) * 30 * 24 * 60 * 60 * 1000).toISOString(), // Approximate end date
           price: parseFloat(totalPrice.replace('SAR ', '')),
           status: 'active'
         };
@@ -267,7 +267,7 @@ export default function MembershipCheckoutPage() {
         // Redirect to success page
         router.push('/membership/success');
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error processing payment:', error);
       alert(error.message || 'Payment failed. Please try again.');
     } finally {
@@ -469,7 +469,7 @@ export default function MembershipCheckoutPage() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-600">Duration</span>
-                  <span className="font-medium">{selectedDuration} month{selectedDuration > 1 ? 's' : ''}</span>
+                  <span className="font-medium">{selectedDuration || 0} month{(selectedDuration || 0) > 1 ? 's' : ''}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-600">Subtotal</span>

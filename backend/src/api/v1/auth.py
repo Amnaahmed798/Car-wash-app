@@ -14,6 +14,7 @@ from ...models.auth_models import (
 )
 from ...services.auth_service import AuthService
 from ...repositories.auth_repository import AuthRepository
+from ...auth.jwt import get_current_admin_user
 import uuid
 from datetime import datetime
 import smtplib
@@ -139,7 +140,8 @@ async def register_customer(
 async def register_washer(
     request: Request,  # Required for rate limiting
     user_data: WasherRegisterRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_session),
+    current_user: UserRead = Depends(get_current_admin_user)  # Only admins can register washers
 ):
     """Register a new washer account (requires admin approval)."""
     # Create UserCreate object with washer-specific data and set role
@@ -215,15 +217,15 @@ async def login(
             detail="Invalid credentials"
         )
 
-    # Check if user is verified
-    if not user.email_verified:
+    # Check if user is verified (skip for washers since admin creates them)
+    if user.role != UserRole.WASHER and not user.email_verified:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Email not verified"
         )
 
     # Check if washer account is approved
-    if user.role == "WASHER" and user.status != "APPROVED":
+    if user.role == UserRole.WASHER and user.status != UserStatus.APPROVED:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Washer account not approved"

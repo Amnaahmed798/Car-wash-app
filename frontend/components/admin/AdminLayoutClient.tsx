@@ -13,25 +13,6 @@ export default function AdminLayoutClient({ children }: { children: React.ReactN
 
   return (
     <div className="flex h-screen bg-gray-50">
-      {/* Mobile Sidebar - Hidden on desktop */}
-      <div className="lg:hidden fixed inset-0 z-50">
-        <Sheet>
-          <SheetTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="fixed top-4 left-4 z-50 lg:hidden"
-              aria-label="Toggle sidebar"
-            >
-              <Menu className="h-5 w-5" />
-            </Button>
-          </SheetTrigger>
-          <SheetContent side="left" className="w-64 p-0">
-            <AdminSidebar isCollapsed={false} />
-          </SheetContent>
-        </Sheet>
-      </div>
-
       {/* Desktop Sidebar - Hidden on mobile */}
       <div className="hidden lg:block">
         <DesktopSidebar />
@@ -39,8 +20,24 @@ export default function AdminLayoutClient({ children }: { children: React.ReactN
 
       {/* Main Content */}
       <div className={`flex-1 flex flex-col ${isCollapsed ? 'lg:ml-16' : 'lg:ml-64'} transition-all duration-300`}>
-        <AdminHeader onMenuToggle={toggleSidebar} />
-        <main className="flex-1 p-4 sm:p-6 overflow-y-auto">
+        <AdminHeader onMenuToggle={toggleSidebar} mobileMenu={
+          <Sheet>
+            <SheetTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="lg:hidden"
+                aria-label="Toggle sidebar"
+              >
+                <Menu className="h-5 w-5" />
+              </Button>
+            </SheetTrigger>
+            <SheetContent side="left" className="w-64 p-0">
+              <AdminSidebar isCollapsed={false} />
+            </SheetContent>
+          </Sheet>
+        } />
+        <main className="flex-1 p-4 sm:p-6 overflow-y-visible">
           {children}
         </main>
       </div>

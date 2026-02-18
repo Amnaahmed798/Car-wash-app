@@ -41,16 +41,27 @@ export default function ServicesManagement() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingService, setEditingService] = useState<Service | null>(null);
 
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<{
+    name: string;
+    description: string;
+    detailed_description: string;
+    category: string;
+    icon: string;
+    image_path: string;
+    sort_order: number;
+    service_type: string;
+    parent_service_id: number | null | undefined;
+    is_active: boolean;
+  }>({
     name: '',
     description: '',
     detailed_description: '',
-    category: 'cleaning', // Default to cleaning category
+    category: 'cleaning',
     icon: '',
     image_path: '',
     sort_order: 0,
-    service_type: 'main_service', // Default to main service
-    parent_service_id: null,
+    service_type: 'main_service',
+    parent_service_id: undefined,
     is_active: true
   });
 
@@ -171,12 +182,12 @@ export default function ServicesManagement() {
   if (error) return <div className="p-6 text-red-500">Error: {error}</div>;
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex justify-between items-center">
-        <h1 className="text-2xl font-bold">Services Management</h1>
+    <div className="space-y-6 p-2 sm:p-4">
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
+        <h1 className="text-xl sm:text-2xl font-bold">Services Management</h1>
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
           <DialogTrigger asChild>
-            <Button onClick={() => { resetForm(); setEditingService(null); }}>
+            <Button onClick={() => { resetForm(); setEditingService(null); }} className="text-sm h-8 sm:h-10">
               Add Service
             </Button>
           </DialogTrigger>
@@ -235,8 +246,8 @@ export default function ServicesManagement() {
                 <div>
                   <label className="block text-sm font-medium mb-1">Parent Service</label>
                   <Select
-                    value={formData.parent_service_id || ''}
-                    onValueChange={(value) => setFormData({...formData, parent_service_id: value ? parseInt(value) : null})}
+                    value={formData.parent_service_id?.toString() || ''}
+                    onValueChange={(value) => setFormData({...formData, parent_service_id: value ? parseInt(value) : undefined})}
                   >
                     <SelectTrigger>
                       <SelectValue placeholder="Select parent service" />
@@ -312,24 +323,79 @@ export default function ServicesManagement() {
           <CardTitle>Active Services</CardTitle>
         </CardHeader>
         <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Description</TableHead>
-                <TableHead>Category</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {services.map((service) => (
-                <TableRow key={service.id}>
-                  <TableCell className="font-medium">{service.name}</TableCell>
-                  <TableCell className="max-w-xs truncate" title={service.description}>{service.description}</TableCell>
-                  <TableCell>{service.category}</TableCell>
-                  <TableCell>
+          {/* Desktop Table View */}
+          <div className="hidden md:block overflow-x-auto">
+            <Table className="min-w-full">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="whitespace-nowrap">Name</TableHead>
+                  <TableHead className="whitespace-nowrap">Description</TableHead>
+                  <TableHead className="whitespace-nowrap">Category</TableHead>
+                  <TableHead className="whitespace-nowrap">Type</TableHead>
+                  <TableHead className="whitespace-nowrap">Status</TableHead>
+                  <TableHead className="whitespace-nowrap">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {services.map((service) => (
+                  <TableRow key={service.id}>
+                    <TableCell className="font-medium whitespace-nowrap">{service.name}</TableCell>
+                    <TableCell className="min-w-[200px] break-words">{service.description}</TableCell>
+                    <TableCell className="whitespace-nowrap">{service.category}</TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <span className={`px-2 py-1 rounded-full text-xs ${
+                        service.service_type === 'main_service'
+                          ? 'bg-blue-100 text-blue-800'
+                          : 'bg-purple-100 text-purple-800'
+                      }`}>
+                        {service.service_type === 'main_service' ? 'Main' : 'Sub'}
+                      </span>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <span className={`px-2 py-1 rounded-full text-xs ${
+                        service.is_active
+                          ? 'bg-green-100 text-green-800'
+                          : 'bg-red-100 text-red-800'
+                      }`}>
+                        {service.is_active ? 'Active' : 'Inactive'}
+                      </span>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <div className="flex flex-col sm:flex-row sm:space-x-2 space-y-2 sm:space-y-0 min-w-[120px]">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="w-full sm:w-auto"
+                          onClick={() => handleEdit(service)}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          variant="destructive"
+                          size="sm"
+                          className="w-full sm:w-auto"
+                          onClick={() => handleDelete(service.id)}
+                        >
+                          Delete
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+
+          {/* Mobile Card View */}
+          <div className="md:hidden space-y-4">
+            {services.map((service) => (
+              <div key={service.id} className="border rounded-lg p-4 bg-white">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <div className="font-medium">{service.name}</div>
+                    <div className="text-sm text-gray-600 mt-1">{service.description}</div>
+                  </div>
+                  <div className="flex space-x-2">
                     <span className={`px-2 py-1 rounded-full text-xs ${
                       service.service_type === 'main_service'
                         ? 'bg-blue-100 text-blue-800'
@@ -337,8 +403,6 @@ export default function ServicesManagement() {
                     }`}>
                       {service.service_type === 'main_service' ? 'Main' : 'Sub'}
                     </span>
-                  </TableCell>
-                  <TableCell>
                     <span className={`px-2 py-1 rounded-full text-xs ${
                       service.is_active
                         ? 'bg-green-100 text-green-800'
@@ -346,29 +410,32 @@ export default function ServicesManagement() {
                     }`}>
                       {service.is_active ? 'Active' : 'Inactive'}
                     </span>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex space-x-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => handleEdit(service)}
-                      >
-                        Edit
-                      </Button>
-                      <Button
-                        variant="destructive"
-                        size="sm"
-                        onClick={() => handleDelete(service.id)}
-                      >
-                        Delete
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+                  </div>
+                </div>
+                <div className="mt-2 text-sm">
+                  <div>Category: {service.category}</div>
+                </div>
+                <div className="mt-3 flex flex-col sm:flex-row sm:space-x-2 space-y-2 sm:space-y-0">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="w-full sm:w-auto"
+                    onClick={() => handleEdit(service)}
+                  >
+                    Edit
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    className="w-full sm:w-auto"
+                    onClick={() => handleDelete(service.id)}
+                  >
+                    Delete
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
         </CardContent>
       </Card>
     </div>

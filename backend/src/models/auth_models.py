@@ -39,6 +39,14 @@ class UserBase(SQLModel):
     cnic_id: Optional[str] = Field(default=None, max_length=50)
     service_area: Optional[str] = Field(default=None, max_length=100)
     vehicle_details: Optional[dict] = Field(default=None, sa_column=Column(JSONB))
+    latitude: Optional[float] = Field(default=None)
+    longitude: Optional[float] = Field(default=None)
+    profile_picture: Optional[str] = Field(default=None, max_length=500)
+
+    @property
+    def service_area_display(self) -> str:
+        """Return service area as string, empty string if None"""
+        return self.service_area if self.service_area else ""
 
 
 class User(UserBase, table=True):
@@ -72,6 +80,9 @@ class UserUpdate(SQLModel):
     cnic_id: Optional[str] = None
     service_area: Optional[str] = None
     vehicle_details: Optional[dict] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    profile_picture: Optional[str] = None
 
 
 class UserRead(UserBase):
@@ -79,6 +90,9 @@ class UserRead(UserBase):
     created_at: datetime
     updated_at: datetime
     last_login: Optional[datetime] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    profile_picture: Optional[str] = None
 
 
 class VerificationType(str, Enum):
@@ -139,11 +153,15 @@ class BookingBase(SQLModel):
     service_type: str = Field(max_length=100)
     vehicle_type: VehicleType
     status: BookingStatus = Field(sa_column_kwargs={"default": BookingStatus.PENDING})
-    booking_date: datetime = Field(default_factory=datetime.utcnow)
+    booking_date: datetime = Field()
     assigned_at: Optional[datetime] = Field(default=None)
     accepted_at: Optional[datetime] = Field(default=None)
     completed_at: Optional[datetime] = Field(default=None)
     total_amount: float = Field(sa_column_kwargs={"default": 0.0})
+    selected_services: Optional[List[dict]] = Field(default=[], sa_column=Column(JSONB))
+    location: Optional[str] = Field(default=None, max_length=255)  # Location provided during booking
+    latitude: Optional[float] = Field(default=None)
+    longitude: Optional[float] = Field(default=None)
 
 
 class Booking(BookingBase, table=True):
@@ -166,6 +184,10 @@ class Booking(BookingBase, table=True):
         back_populates="booking",
         sa_relationship_kwargs={"lazy": "select"}
     )
+    extension_requests: List["ExtensionRequest"] = Relationship(
+        back_populates="booking",
+        sa_relationship_kwargs={"lazy": "select"}
+    )
 
 
 class BookingCreate(BookingBase):
@@ -176,6 +198,10 @@ class BookingRead(BookingBase):
     id: uuid.UUID
     created_at: datetime
     updated_at: datetime
+    selected_services: Optional[List[dict]] = []
+    location: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
 
 
 # Pydantic models for authentication requests/responses

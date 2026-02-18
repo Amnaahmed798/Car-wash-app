@@ -8,6 +8,10 @@ export default function ProfilePage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [cnic, setCnic] = useState('');
+  const [serviceArea, setServiceArea] = useState('');
+  const [vehicleDetails, setVehicleDetails] = useState<{make?: string; model?: string; license_plate?: string}>({});
+  const [userRole, setUserRole] = useState('');
   const [isEditing, setIsEditing] = useState(false);
   const [showAccountDetails, setShowAccountDetails] = useState(false);
   const [showMembershipDetails, setShowMembershipDetails] = useState(false);
@@ -42,9 +46,22 @@ export default function ProfilePage() {
 
           if (response.ok) {
             const userData = await response.json();
+            console.log('Profile API response:', userData); // DEBUG
             setName(userData.full_name || userData.name || '');
             setEmail(userData.email || '');
             setPhone(userData.phone_number || '');
+            setCnic(userData.cnic_id || '');
+            setServiceArea(userData.service_area || '');
+            setVehicleDetails(
+              typeof userData.vehicle_details === 'object' && userData.vehicle_details
+                ? {
+                    make: userData.vehicle_details.make || userData.vehicle_details.vehicle_type || '',
+                    model: userData.vehicle_details.model || userData.vehicle_details.vehicle_model || '',
+                    license_plate: userData.vehicle_details.license_plate || ''
+                  }
+                : { make: '', model: '', license_plate: '' }
+            );
+            setUserRole(userData.role || '');
 
             // Set membership status based on user data
             if (userData.membership_type) {
@@ -58,12 +75,25 @@ export default function ProfilePage() {
               setIsPremium(false);
             }
           } else {
-            // If profile fetch fails, set default values
-            setName('');
-            setEmail('');
-            setPhone('');
-            setMembershipStatus('');
-            setIsPremium(false);
+            // Handle specific error cases
+            if (response.status === 401) {
+              // Token is invalid or expired, clear it
+              localStorage.removeItem('access_token');
+              sessionStorage.removeItem('access_token');
+              setIsAuthenticated(false);
+              setName('');
+              setEmail('');
+              setPhone('');
+              setMembershipStatus('');
+              setIsPremium(false);
+            } else {
+              // Other error occurred
+              setName('');
+              setEmail('');
+              setPhone('');
+              setMembershipStatus('');
+              setIsPremium(false);
+            }
           }
         } else {
           setIsAuthenticated(false);
@@ -232,7 +262,7 @@ export default function ProfilePage() {
 
   return (
     <LayoutWrapper>
-      <div className="min-h-screen bg-background pt-4">
+      <div className="min-h-screen bg-gradient-to-b from-blue-50 via-white to-gray-50 pt-4">
         <div className="container mx-auto px-4 max-w-md">
           {isLoading ? (
             <div className="flex justify-center items-center h-64">
@@ -350,6 +380,35 @@ export default function ProfilePage() {
                           </button>
                         )}
                       </div>
+
+                      {/* Washer Information Section - Only show for washers */}
+                      {userRole === 'WASHER' && (
+                        <div className="mt-4 pt-4 border-t border-gray-200">
+                          <h4 className="text-sm font-semibold text-gray-700 mb-3 uppercase tracking-wide">Washer Information</h4>
+                          <div className="space-y-3">
+                            <div className="p-3 bg-gray-50 rounded-lg">
+                              <label className="block text-xs font-medium text-gray-500 mb-1 uppercase tracking-wide">Service Area</label>
+                              <p className="text-gray-900 font-medium">{serviceArea || 'Not set'}</p>
+                            </div>
+                            <div className="p-3 bg-gray-50 rounded-lg">
+                              <label className="block text-xs font-medium text-gray-500 mb-1 uppercase tracking-wide">CNIC</label>
+                              <p className="text-gray-900 font-medium">{cnic || 'Not set'}</p>
+                            </div>
+                            <div className="p-3 bg-gray-50 rounded-lg">
+                              <label className="block text-xs font-medium text-gray-500 mb-1 uppercase tracking-wide">Vehicle Type</label>
+                              <p className="text-gray-900 font-medium">{vehicleDetails.make || 'Not set'}</p>
+                            </div>
+                            <div className="p-3 bg-gray-50 rounded-lg">
+                              <label className="block text-xs font-medium text-gray-500 mb-1 uppercase tracking-wide">Vehicle Model</label>
+                              <p className="text-gray-900 font-medium">{vehicleDetails.model || 'Not set'}</p>
+                            </div>
+                            <div className="p-3 bg-gray-50 rounded-lg">
+                              <label className="block text-xs font-medium text-gray-500 mb-1 uppercase tracking-wide">License Plate</label>
+                              <p className="text-gray-900 font-medium">{vehicleDetails.license_plate || 'Not set'}</p>
+                            </div>
+                          </div>
+                        </div>
+                      )}
 
                       {/* Change Password Section */}
                       <div className="mt-4 pt-4 border-t border-gray-200">

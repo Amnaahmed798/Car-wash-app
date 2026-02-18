@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
-import { BottomNavigation } from './bottom-navigation';
+import { BottomNavigation } from '../home/bottom-navigation';
 
 interface MainLayoutProps {
   children: React.ReactNode;

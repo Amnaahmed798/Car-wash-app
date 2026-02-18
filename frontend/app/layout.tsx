@@ -1,13 +1,7 @@
 import type { Metadata } from 'next'
-import { Playfair_Display } from 'next/font/google'
 import '../styles/globals.css'
 import Navbar from '@/components/Navbar'
 import Providers from './providers'
-
-const playfair = Playfair_Display({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-})
 
 export const metadata: Metadata = {
   title: 'Sandpiper Cleaning Services',
@@ -21,7 +15,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className={playfair.className}>
+      <body>
         <Providers>
           <Navbar />
           <main className="pt-16">

@@ -33,42 +33,45 @@ export default function UserReports() {
   const COLORS = ['#10B981', '#F59E0B', '#EF4444', '#8B5CF6'];
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex justify-between items-center">
-        <h1 className="text-2xl font-bold">User Reports</h1>
-        <div className="flex gap-2">
+    <div className="space-y-6 p-2 sm:p-4">
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
+        <h1 className="text-xl sm:text-2xl font-bold">User Reports</h1>
+        <div className="flex flex-wrap gap-2">
           <Button
             variant={reportType === 'overview' ? 'default' : 'outline'}
             onClick={() => setReportType('overview')}
+            className="text-xs sm:text-sm h-8 sm:h-10"
           >
             Overview
           </Button>
           <Button
             variant={reportType === 'growth' ? 'default' : 'outline'}
             onClick={() => setReportType('growth')}
+            className="text-xs sm:text-sm h-8 sm:h-10"
           >
-            Growth Report
+            Growth
           </Button>
           <Button
             variant={reportType === 'status' ? 'default' : 'outline'}
             onClick={() => setReportType('status')}
+            className="text-xs sm:text-sm h-8 sm:h-10"
           >
-            Status Report
+            Status
           </Button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-6">
         <Card>
           <CardHeader>
-            <CardTitle>User Registration Trends</CardTitle>
+            <CardTitle className="text-sm sm:text-base">User Registration Trends</CardTitle>
           </CardHeader>
           <CardContent>
-            <ResponsiveContainer width="100%" height={300}>
+            <ResponsiveContainer width="100%" height={200} minHeight={150}>
               <BarChart data={userData}>
                 <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="name" />
-                <YAxis />
+                <XAxis dataKey="name" fontSize={10} />
+                <YAxis fontSize={10} />
                 <Tooltip />
                 <Bar dataKey="customers" fill="#3B82F6" name="Customers" />
                 <Bar dataKey="washers" fill="#10B981" name="Washers" />
@@ -80,17 +83,17 @@ export default function UserReports() {
 
         <Card>
           <CardHeader>
-            <CardTitle>User Status Distribution</CardTitle>
+            <CardTitle className="text-sm sm:text-base">User Status Distribution</CardTitle>
           </CardHeader>
           <CardContent>
-            <ResponsiveContainer width="100%" height={300}>
+            <ResponsiveContainer width="100%" height={200} minHeight={150}>
               <PieChart>
                 <Pie
                   data={statusData}
                   cx="50%"
                   cy="50%"
                   labelLine={false}
-                  label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                  label={({ name, percent }) => `${name} ${((percent || 0) * 100).toFixed(0)}%`}
                   outerRadius={80}
                   fill="#8884d8"
                   dataKey="value"
@@ -108,17 +111,17 @@ export default function UserReports() {
 
       <Card>
         <CardHeader>
-          <CardTitle>User Role Distribution</CardTitle>
+          <CardTitle className="text-sm sm:text-base">User Role Distribution</CardTitle>
         </CardHeader>
         <CardContent>
-          <ResponsiveContainer width="100%" height={300}>
+          <ResponsiveContainer width="100%" height={200} minHeight={150}>
             <PieChart>
               <Pie
                 data={roleData}
                 cx="50%"
                 cy="50%"
                 labelLine={false}
-                label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                label={({ name, percent }) => `${name} ${((percent || 0) * 100).toFixed(0)}%`}
                 outerRadius={80}
                 fill="#8884d8"
                 dataKey="value"
@@ -134,17 +137,17 @@ export default function UserReports() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Export Reports</CardTitle>
+          <CardTitle className="text-sm sm:text-base">Export Reports</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="flex flex-wrap gap-4">
-            <Button variant="outline">
+          <div className="flex flex-col sm:flex-row flex-wrap gap-2 sm:gap-4">
+            <Button variant="outline" className="text-xs sm:text-sm h-8 sm:h-10">
               Export Users (CSV)
             </Button>
-            <Button variant="outline">
+            <Button variant="outline" className="text-xs sm:text-sm h-8 sm:h-10">
               Export Users (PDF)
             </Button>
-            <Button variant="outline">
+            <Button variant="outline" className="text-xs sm:text-sm h-8 sm:h-10">
               Export Growth Report (PDF)
             </Button>
           </div>

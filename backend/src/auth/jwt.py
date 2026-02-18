@@ -4,9 +4,10 @@ import os
 from fastapi import HTTPException, status, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from jose import JWTError, jwt
-from sqlmodel import Session
+from sqlmodel import Session, select
 from ..database import get_session
 from ..models.auth_models import User, UserRead
+import uuid
 
 # Security scheme for API docs
 security = HTTPBearer()
@@ -55,8 +56,17 @@ def get_current_user(
 
     user_id = verify_token(credentials.credentials, credentials_exception)
 
-    # Get user from database
-    user = session.get(User, user_id)
+    # Try to get user by UUID first
+    user = None
+    try:
+        # Check if user_id is a valid UUID
+        uuid.UUID(str(user_id))
+        # It's a UUID, fetch directly by primary key
+        user = session.get(User, user_id)
+    except (ValueError, TypeError, AttributeError):
+        # Not a valid UUID, try to find user by email (for backward compatibility)
+        user = session.exec(select(User).where(User.email == user_id)).first()
+
     if user is None:
         raise credentials_exception
 

@@ -52,6 +52,7 @@ export default function CheckoutPage() {
   const [showLoginPrompt, setShowLoginPrompt] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [teamSize, setTeamSize] = useState<number>(1); // Default to 1 member team
+  const [isUrgentBooking, setIsUrgentBooking] = useState<boolean>(false);
 
   // Get service data from URL parameters
 useEffect(() => {
@@ -61,6 +62,7 @@ useEffect(() => {
   const dateParam = searchParams.get('date');
   const timeParam = searchParams.get('time');
   const locationParam = searchParams.get('location');
+  const urgentParam = searchParams.get('urgent');
 
   if (selectedDataParam) {
     try {
@@ -84,6 +86,11 @@ useEffect(() => {
       setLocation(decodeURIComponent(locationParam));
     }
   }
+
+  // Check if this is an urgent booking
+  if (urgentParam === 'true') {
+    setIsUrgentBooking(true);
+  }
 }, [searchParams]);
 
 
@@ -93,8 +100,40 @@ useEffect(() => {
   useEffect(() => {
     const checkAuthAndFetchProfile = async () => {
       try {
-        const token = localStorage.getItem('access_token');
+        // Check if there are saved booking details to restore
+        const savedBookingDetails = localStorage.getItem('booking_details');
+        if (savedBookingDetails) {
+          try {
+            const details = JSON.parse(savedBookingDetails);
 
+            // Restore all the booking details
+            if (details.selectedServiceData) setSelectedServiceData(details.selectedServiceData);
+            if (details.selectedDate) setSelectedDate(details.selectedDate);
+            if (details.selectedTime) setSelectedTime(details.selectedTime);
+            if (details.location) setLocation(details.location);
+            if (details.customerName) setCustomerName(details.customerName);
+            if (details.customerPhone) setCustomerPhone(details.customerPhone);
+            if (details.customerEmail) setCustomerEmail(details.customerEmail);
+            if (details.paymentMethod) setPaymentMethod(details.paymentMethod);
+            if (details.cardNumber) setCardNumber(details.cardNumber);
+            if (details.cardExpiry) setCardExpiry(details.cardExpiry);
+            if (details.cardCvv) setCardCvv(details.cardCvv);
+            if (details.cardName) setCardName(details.cardName);
+            if (details.specialInstructions) setSpecialInstructions(details.specialInstructions);
+            if (details.teamSize !== undefined) setTeamSize(details.teamSize);
+            if (details.isUrgentBooking) setIsUrgentBooking(details.isUrgentBooking);
+            if (details.urgentSurcharge) {
+              // This will be recalculated anyway based on isUrgentBooking, but we restore for completeness
+            }
+
+            // Clear the saved booking details after restoring
+            localStorage.removeItem('booking_details');
+          } catch (parseError) {
+            console.error('Error parsing saved booking details:', parseError);
+          }
+        }
+
+        const token = localStorage.getItem('access_token');
         if (token) {
           // Fetch user profile from the backend
           const response = await fetch('http://localhost:8000/api/v1/profile', {
@@ -106,10 +145,10 @@ useEffect(() => {
 
           if (response.ok) {
             const userData = await response.json();
-            // Populate customer fields with user profile data
-            setCustomerName(userData.full_name || userData.name || '');
-            setCustomerEmail(userData.email || '');
-            setCustomerPhone(userData.phone_number || '');
+            // Populate customer fields with user profile data if not already set
+            if (!customerName) setCustomerName(userData.full_name || userData.name || '');
+            if (!customerEmail) setCustomerEmail(userData.email || '');
+            if (!customerPhone) setCustomerPhone(userData.phone_number || '');
             // Store user ID for use in booking requests
             if (userData.id) {
               setUserId(userData.id);
@@ -208,7 +247,7 @@ useEffect(() => {
 
     // Define maximum complexity allowed per team size
     // Larger teams can handle more complex jobs
-    const maxComplexityPerTeamSize = {
+    const maxComplexityPerTeamSize: Record<number, number> = {
       1: 3,    // 1 member can handle up to complexity 3
       2: 6,    // 2 members can handle up to complexity 6
       3: 10,   // 3 members can handle up to complexity 10
@@ -228,7 +267,12 @@ useEffect(() => {
     return totalComplexity <= maxAllowedComplexity;
   };
 
-  const totalAmount = calculateTotal();
+  const baseTotal = calculateTotal();
+  const URGENT_SURCHARGE_RATE = 0.20; // 20% surcharge for urgent bookings
+  const urgentSurcharge = isUrgentBooking ? baseTotal * URGENT_SURCHARGE_RATE : 0;
+  const subtotal = baseTotal + urgentSurcharge;
+  const taxAmount = subtotal * 0.05;
+  const totalAmount = subtotal + taxAmount;
 
   // Function to get price multiplier display
   const getTeamPriceMultiplier = (size: number) => {
@@ -321,6 +365,27 @@ useEffect(() => {
     // Check if user is logged in by verifying the access token exists
     const accessToken = localStorage.getItem('access_token');
     if (!accessToken) {
+      // Save booking details to localStorage before redirecting to login
+      const bookingDetails = {
+        selectedServiceData,
+        selectedDate,
+        selectedTime,
+        location,
+        customerName,
+        customerPhone,
+        customerEmail,
+        paymentMethod,
+        cardNumber,
+        cardExpiry,
+        cardCvv,
+        cardName,
+        specialInstructions,
+        teamSize,
+        isUrgentBooking,
+        urgentSurcharge,
+      };
+      localStorage.setItem('booking_details', JSON.stringify(bookingDetails));
+
       setShowLoginPrompt(true);
       setErrorMessage('Please log in to your account to complete the booking.');
       return;
@@ -343,8 +408,10 @@ useEffect(() => {
         customer_name: customerName,
         customer_phone: customerPhone,
         customer_email: customerEmail,
-        special_instructions: specialInstructions,
+        special_instructions: specialInstructions + (isUrgentBooking ? '\n\n[URGENT BOOKING - Priority service requested]' : ''),
         selected_services: selectedServiceData?.selectedServices || [],
+        is_urgent: isUrgentBooking,
+        urgent_surcharge: urgentSurcharge,
       };
 
       // Call the backend API to create the booking
@@ -446,7 +513,7 @@ useEffect(() => {
   if (bookingSuccess) {
     return (
       <LayoutWrapper>
-        <div className="min-h-screen bg-background pt-4 flex items-center justify-center">
+        <div className="min-h-screen bg-gradient-to-b from-blue-50 via-white to-gray-50 pt-4 flex items-center justify-center">
           <div className="max-w-md w-full mx-4 bg-white rounded-2xl shadow-xl p-8 text-center">
             <div className="w-20 h-20 bg-primary/20 rounded-full flex items-center justify-center mx-auto mb-6">
               <FaCheck className="text-primary text-3xl" />
@@ -503,7 +570,7 @@ useEffect(() => {
         </div>
       )}
 
-      <div className="min-h-screen bg-background pt-4">
+      <div className="min-h-screen bg-gradient-to-b from-blue-50 via-white to-gray-50 pt-4">
         <div className="container mx-auto px-4 max-w-4xl">
           <h1 className="text-2xl font-bold mb-6 text-center">Complete Your Booking</h1>
 
@@ -552,18 +619,43 @@ useEffect(() => {
 
                 <div className="border-t border-gray-200 pt-4 mt-4">
                   <div className="flex justify-between mb-2">
-                    <span className="text-gray-600">Subtotal:</span>
-                    <span className="font-medium">${totalAmount.toFixed(2)}</span>
+                    <span className="text-gray-600">Base Services:</span>
+                    <span className="font-medium">${baseTotal.toFixed(2)}</span>
                   </div>
+
+                  {isUrgentBooking && (
+                    <div className="flex justify-between mb-2 text-amber-600">
+                      <span className="font-medium">Urgent Booking Surcharge (20%):</span>
+                      <span className="font-medium">+${urgentSurcharge.toFixed(2)}</span>
+                    </div>
+                  )}
+
                   <div className="flex justify-between mb-2">
-                    <span className="text-gray-600">Tax:</span>
-                    <span className="font-medium">${(totalAmount * 0.05).toFixed(2)}</span>
+                    <span className="text-gray-600">Tax (5%):</span>
+                    <span className="font-medium">${((baseTotal + urgentSurcharge) * 0.05).toFixed(2)}</span>
                   </div>
                   <div className="flex justify-between font-bold text-lg mt-3 pt-3 border-t border-gray-200">
                     <span>Total:</span>
-                    <span>${(totalAmount * 1.05).toFixed(2)}</span>
+                    <span className={isUrgentBooking ? 'text-amber-600' : ''}>
+                      ${(baseTotal + urgentSurcharge + ((baseTotal + urgentSurcharge) * 0.05)).toFixed(2)}
+                    </span>
                   </div>
                 </div>
+
+                {/* Urgent Booking Badge */}
+                {isUrgentBooking && (
+                  <div className="mt-4 p-3 bg-amber-50 border border-amber-200 rounded-lg">
+                    <div className="flex items-center">
+                      <svg className="w-5 h-5 text-amber-600 mr-2" fill="currentColor" viewBox="0 0 20 20">
+                        <path fillRule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
+                      </svg>
+                      <div>
+                        <p className="text-sm font-semibold text-amber-900">Urgent Booking</p>
+                        <p className="text-xs text-amber-700">Priority service with 20% surcharge</p>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="bg-white rounded-2xl shadow-lg p-6 border border-gray-200 mt-6">
@@ -684,83 +776,8 @@ useEffect(() => {
                     </select>
                   </div>
 
-                  {/* Dynamic team capacity information - shown only when team size is clicked */}
-                  {selectedServiceData?.selectedServices && selectedServiceData.selectedServices.length > 0 && (
-                    <div className="mt-4 p-4 bg-blue-50 rounded-lg border border-blue-200">
-                      <h3 className="font-medium text-blue-800 mb-2">Team Capacity for Selected Services:</h3>
-
-                      {/* Only show details for the currently selected team size */}
-                      {(() => {
-                        // Define maximum complexity allowed per team size (based on earlier constants)
-                        const maxComplexityPerTeamSize = {
-                          1: 3,    // 1 member can handle up to complexity 3
-                          2: 6,    // 2 members can handle up to complexity 6
-                          3: 10,   // 3 members can handle up to complexity 10
-                          4: 15,   // 4 members can handle up to complexity 15
-                          5: 21,   // 5 members can handle up to complexity 21
-                          6: 28,   // 6 members can handle up to complexity 28
-                          7: 36,   // 7 members can handle up to complexity 36
-                          8: 45,   // 8 members can handle up to complexity 45
-                          9: 55,   // 9 members can handle up to complexity 55
-                          10: 66,  // 10 members can handle up to complexity 66
-                          11: 78,  // 11 members can handle up to complexity 78
-                          12: 91,  // 12 members can handle up to complexity 91
-                        };
-
-                        const maxComplexity = maxComplexityPerTeamSize[teamSize] || 3;
-                        const currentComplexity = selectedServiceData.selectedServices.reduce((sum, service) => {
-                          return sum + getServiceComplexity(service.name, service.slug);
-                        }, 0);
-
-                        const canHandle = currentComplexity <= maxComplexity;
-
-                        // Calculate which services this team size can realistically handle
-                        // Based on complexity capacity
-                        let cumulativeComplexity = 0;
-                        const servicesCanHandle = [];
-
-                        for (const service of selectedServiceData.selectedServices) {
-                          const serviceComplexity = getServiceComplexity(service.name, service.slug);
-
-                          // Check if adding this service would exceed the capacity
-                          if (cumulativeComplexity + serviceComplexity <= maxComplexity) {
-                            servicesCanHandle.push(service);
-                            cumulativeComplexity += serviceComplexity;
-                          } else {
-                            break; // Stop if we exceed capacity
-                          }
-                        }
-
-                        return (
-                          <div className="p-3 rounded-lg bg-white border-2 border-teal-500">
-                            <div className="flex justify-between items-center">
-                              <div className="font-medium text-gray-900">
-                                {teamSize} Member{teamSize > 1 ? 's' : ''} Team
-                              </div>
-                              <div className={`px-2 py-1 rounded-full text-xs font-medium ${
-                                canHandle
-                                  ? 'bg-green-100 text-green-800'
-                                  : 'bg-red-100 text-red-800'
-                              }`}>
-                                {canHandle ? '✓ Can Handle' : '⚠ Limited'}
-                              </div>
-                            </div>
-                            <div className="mt-2 text-sm text-gray-700">
-                              <div>Capacity: {maxComplexity} units | Used: {currentComplexity} units | Available: {maxComplexity - currentComplexity} units</div>
-                              <div className="mt-1">
-                                <span className="font-medium">Services that can be performed:</span> {servicesCanHandle.length > 0 ? servicesCanHandle.map(s => s.name).join(', ') : 'None'}
-                              </div>
-                              <div className="mt-1">
-                                <span className="font-medium">Services that will be skipped:</span> {servicesCanHandle.length < selectedServiceData.selectedServices.length
-                                  ? selectedServiceData.selectedServices.slice(servicesCanHandle.length).map(s => s.name).join(', ')
-                                  : 'None'}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })()}
-                    </div>
-                  )}
+                  {/* Team Capacity Information - Hidden from frontend, processed in backend */}
+                  {/* This logic is kept for backend validation purposes only */}
 
                   <p className="mt-2 text-sm text-gray-500">Choose the size of your service team</p>
                 </div>
@@ -856,20 +873,42 @@ useEffect(() => {
                   )}
                 </div>
 
+                {/* Price Summary */}
+                <div className="bg-gradient-to-r from-primary/10 to-secondary/10 p-4 rounded-xl border-2 border-primary/20 mb-4">
+                  <div className="space-y-2">
+                    <div className="flex justify-between text-sm text-gray-700">
+                      <span>Subtotal:</span>
+                      <span className="font-semibold">${subtotal.toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between text-sm text-gray-700">
+                      <span>Tax (5%):</span>
+                      <span className="font-semibold">${taxAmount.toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between text-base font-bold text-gray-900 pt-2 border-t border-primary/20">
+                      <span>Total Amount:</span>
+                      <span className="text-lg text-primary">${totalAmount.toFixed(2)}</span>
+                    </div>
+                  </div>
+                </div>
+
                 <button
                   type="submit"
                   disabled={isProcessing || !isTeamSizeValidForServices()}
                   className={`w-full py-4 px-6 rounded-xl font-bold text-lg transition-colors ${
                     isProcessing || !isTeamSizeValidForServices()
                       ? 'bg-gray-400 text-gray-200 cursor-not-allowed'
-                      : 'bg-primary text-white hover:bg-secondary hover:text-primary'
+                      : isUrgentBooking
+                        ? 'bg-red-500 text-white hover:bg-red-600 active:bg-red-700'
+                        : 'bg-primary text-white hover:bg-secondary hover:text-primary'
                   }`}
                 >
                   {isProcessing
                     ? 'Processing...'
                     : !isTeamSizeValidForServices()
                       ? `Team Too Small! Increase team size for selected services`
-                      : `Confirm Booking - $${(totalAmount * 1.05).toFixed(2)}`
+                      : isUrgentBooking
+                        ? `Confirm Urgent Booking`
+                        : `Confirm Booking`
                   }
                 </button>
 

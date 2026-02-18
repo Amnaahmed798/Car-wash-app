@@ -11,7 +11,7 @@ import {
   TableHeader,
   TableRow
 } from '@/components/ui/table';
-import { getServices } from '@/lib/api';
+import { getServices, updateService } from '@/lib/api';
 import { Service } from '@/types';
 
 export default function PendingServices() {

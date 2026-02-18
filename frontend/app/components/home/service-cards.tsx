@@ -126,10 +126,10 @@ export function ServiceCards({ onServiceSelect }: ServiceCardsProps) {
         >
           <div
             className={cn(
-              "relative flex flex-col items-center cursor-pointer transition-all duration-200",
+              "relative flex flex-col items-center cursor-pointer transition-all duration-300 transform",
               selectedServices.includes(service.id || '')
-                ? "transform scale-105 opacity-75"
-                : "hover:opacity-90"
+                ? "scale-110 opacity-100"
+                : "hover:scale-110 hover:opacity-100"
             )}
             onClick={() => {
               if (onServiceSelect) {
@@ -154,7 +154,7 @@ export function ServiceCards({ onServiceSelect }: ServiceCardsProps) {
               }
             }}
           >
-            <div className="w-20 h-20 rounded-full overflow-hidden bg-gray-200 shadow-lg border-4 border-white">
+            <div className="w-24 h-24 rounded-full overflow-hidden bg-gradient-to-br from-gray-100 to-gray-200 shadow-2xl border-4 border-white">
               <img
                 src={getServiceImage(service)}
                 alt={service.name}
@@ -168,12 +168,12 @@ export function ServiceCards({ onServiceSelect }: ServiceCardsProps) {
 
             {/* Visual indicator for selected state */}
             {selectedServices.includes(service.id || '') && (
-              <div className="absolute top-0 right-0 w-4 h-4 bg-secondary rounded-full flex items-center justify-center">
-                <span className="text-xs">✓</span>
+              <div className="absolute -top-1 -right-1 w-6 h-6 bg-secondary rounded-full flex items-center justify-center shadow-md ring-2 ring-white">
+                <span className="text-xs font-bold">✓</span>
               </div>
             )}
           </div>
-          <h3 className="font-semibold text-center text-sm mt-2 text-gray-800">{service.name}</h3>
+          <h3 className="font-bold text-center text-sm mt-3 text-gray-900 tracking-wide">{service.name}</h3>
         </div>
       ))}
     </div>

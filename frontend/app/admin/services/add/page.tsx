@@ -16,18 +16,31 @@ import { Switch } from '@/components/ui/switch';
 import { createService, getCategories } from '@/lib/api';
 
 export default function AddService() {
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<{
+    name: string;
+    slug: string;
+    description: string;
+    detailed_description: string;
+    category: string;
+    category_id: number | null;
+    icon: string;
+    image_path: string;
+    is_active: boolean;
+    parent_service_id: number | null;
+    service_type: string;
+    sort_order: number;
+  }>({
     name: '',
     slug: '',
     description: '',
     detailed_description: '',
-    category: '', // This is the old text field
-    category_id: null, // This would be for the new relationship (but DB doesn't have this field yet)
+    category: '',
+    category_id: null,
     icon: '',
     image_path: '',
     is_active: true,
     parent_service_id: null,
-    service_type: 'main_service', // Default to main service
+    service_type: 'main_service',
     sort_order: 0
   });
   const [loading, setLoading] = useState(false);
@@ -69,6 +82,7 @@ export default function AddService() {
         description: '',
         detailed_description: '',
         category: '',
+        category_id: null,
         icon: '',
         image_path: '',
         is_active: true,

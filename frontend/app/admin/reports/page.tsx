@@ -27,42 +27,45 @@ export default function ReportsAnalytics() {
   const COLORS = ['#10B981', '#F59E0B', '#EF4444'];
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex justify-between items-center">
-        <h1 className="text-2xl font-bold">Reports & Analytics</h1>
-        <div className="flex gap-2">
+    <div className="space-y-6 p-2 sm:p-4">
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
+        <h1 className="text-xl sm:text-2xl font-bold">Reports & Analytics</h1>
+        <div className="flex flex-wrap gap-2">
           <Button
             variant={reportType === 'bookings' ? 'default' : 'outline'}
             onClick={() => setReportType('bookings')}
+            className="text-xs sm:text-sm h-8 sm:h-10"
           >
-            Bookings Report
+            Bookings
           </Button>
           <Button
             variant={reportType === 'revenue' ? 'default' : 'outline'}
             onClick={() => setReportType('revenue')}
+            className="text-xs sm:text-sm h-8 sm:h-10"
           >
-            Revenue Report
+            Revenue
           </Button>
           <Button
             variant={reportType === 'users' ? 'default' : 'outline'}
             onClick={() => setReportType('users')}
+            className="text-xs sm:text-sm h-8 sm:h-10"
           >
-            Users Report
+            Users
           </Button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-6">
         <Card>
           <CardHeader>
-            <CardTitle>Monthly Overview</CardTitle>
+            <CardTitle className="text-sm sm:text-base">Monthly Overview</CardTitle>
           </CardHeader>
           <CardContent>
-            <ResponsiveContainer width="100%" height={300}>
+            <ResponsiveContainer width="100%" height={200} minHeight={150}>
               <BarChart data={bookingData}>
                 <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="name" />
-                <YAxis />
+                <XAxis dataKey="name" fontSize={10} />
+                <YAxis fontSize={10} />
                 <Tooltip />
                 <Bar dataKey="bookings" fill="#3B82F6" name="Bookings" />
                 <Bar dataKey="revenue" fill="#10B981" name="Revenue ($)" />
@@ -73,17 +76,17 @@ export default function ReportsAnalytics() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Booking Status Distribution</CardTitle>
+            <CardTitle className="text-sm sm:text-base">Booking Status Distribution</CardTitle>
           </CardHeader>
           <CardContent>
-            <ResponsiveContainer width="100%" height={300}>
+            <ResponsiveContainer width="100%" height={200} minHeight={150}>
               <PieChart>
                 <Pie
                   data={statusData}
                   cx="50%"
                   cy="50%"
                   labelLine={false}
-                  label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                  label={({ name, percent }) => `${name} ${((percent || 0) * 100).toFixed(0)}%`}
                   outerRadius={80}
                   fill="#8884d8"
                   dataKey="value"
@@ -101,20 +104,20 @@ export default function ReportsAnalytics() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Export Reports</CardTitle>
+          <CardTitle className="text-sm sm:text-base">Export Reports</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="flex flex-wrap gap-4">
-            <Button variant="outline">
+          <div className="flex flex-col sm:flex-row flex-wrap gap-2 sm:gap-4">
+            <Button variant="outline" className="text-xs sm:text-sm h-8 sm:h-10">
               Export Bookings (CSV)
             </Button>
-            <Button variant="outline">
+            <Button variant="outline" className="text-xs sm:text-sm h-8 sm:h-10">
               Export Revenue (CSV)
             </Button>
-            <Button variant="outline">
+            <Button variant="outline" className="text-xs sm:text-sm h-8 sm:h-10">
               Export Users (CSV)
             </Button>
-            <Button variant="outline">
+            <Button variant="outline" className="text-xs sm:text-sm h-8 sm:h-10">
               Export All (PDF)
             </Button>
           </div>

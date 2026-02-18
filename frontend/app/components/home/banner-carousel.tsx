@@ -56,7 +56,7 @@ export function BannerCarousel({ onBannerClick }: BannerCarouselProps) {
 
   return (
     <div
-      className="relative w-full h-60 overflow-hidden rounded-lg"
+      className="relative w-full h-64 overflow-hidden rounded-2xl shadow-2xl"
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
     >
@@ -100,7 +100,7 @@ export function BannerCarousel({ onBannerClick }: BannerCarouselProps) {
               >
                 Your browser does not support the video tag.
               </video>
-              <div className="absolute inset-0 bg-black bg-opacity-40 flex items-center justify-center cursor-pointer"
+              <div className="absolute inset-0 bg-gradient-to-b from-black/30 to-black/60 flex items-center justify-center cursor-pointer hover:from-black/40 hover:to-black/70 transition-all duration-300"
                 onClick={() => {
                   if (onBannerClick) {
                     onBannerClick(banner);
@@ -121,10 +121,10 @@ export function BannerCarousel({ onBannerClick }: BannerCarouselProps) {
                   }
                 }}
               >
-                <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center">
-                  <h3 className="text-white text-xl font-bold">{banner.title}</h3>
-                  <p className="text-white text-sm mt-1">{banner.subtitle}</p>
-                  <button className="mt-3 bg-secondary text-primary px-4 py-2 rounded-full font-semibold hover:bg-secondary/80 hover:text-secondary transition-colors">
+                <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center">
+                  <h3 className="text-white text-3xl font-bold drop-shadow-lg">{banner.title}</h3>
+                  <p className="text-white text-lg mt-2 drop-shadow-md">{banner.subtitle}</p>
+                  <button className="mt-6 bg-secondary text-primary px-8 py-3 rounded-full font-bold text-lg hover:bg-secondary/90 hover:shadow-xl transition-all duration-200 transform hover:scale-105 shadow-lg">
                     {banner.ctaText}
                   </button>
                 </div>

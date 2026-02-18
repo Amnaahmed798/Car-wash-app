@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Service } from '../lib/types';
+import { getPublicServices } from '../lib/api';
 import { ServiceCards } from './components/home/service-cards';
 import { WaterlessWash } from './components/home/waterless-wash';
 import { BannerCarousel } from './components/home/banner-carousel';
@@ -14,6 +15,26 @@ import Navbar from '../components/Navbar';
 export default function HomePage() {
   const router = useRouter();
   const [selectedService, setSelectedService] = useState<Service | null>(null);
+  const [initialDataLoaded, setInitialDataLoaded] = useState(false);
+
+  useEffect(() => {
+    // Preload both services and any required data for testimonials
+    const preloadData = async () => {
+      try {
+        // Load services data
+        await getPublicServices();
+
+        // Both services and testimonials data are now preloaded
+        // The individual components will use cached data
+        setInitialDataLoaded(true);
+      } catch (error) {
+        console.error('Error preloading data:', error);
+        setInitialDataLoaded(true); // Still allow page to render even if preload fails
+      }
+    };
+
+    preloadData();
+  }, []);
 
   const handleServiceSelect = (service: Service, multiSelect?: boolean) => {
     // According to clarification, other services remain available for selection (multi-select allowed)

@@ -30,12 +30,15 @@ export function BottomNavigation({ onNavigate, activePage }: BottomNavigationPro
     // Update active state
     setActiveItemId(item.id);
 
+    // Use route if provided, otherwise fall back to href
+    const navigationTarget = item.route || item.href;
+
     // Trigger navigation callback if provided
     if (onNavigate) {
-      onNavigate(item.route);
+      onNavigate(navigationTarget);
     } else {
       // Default navigation using Next.js router
-      router.push(item.route);
+      router.push(navigationTarget);
     }
   };
 

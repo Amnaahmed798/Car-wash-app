@@ -10,8 +10,11 @@ from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
 from .api.v1 import pricing_router, services_router, bookings_router, admin_router, stcpay_router, payment_router, geocoding_router
+from .api.v1.washer import router as washer_router
+from .api.v1.washer_extension import router as washer_extension_router
 from .api.v1.auth import router as auth_router, callback_router
 from .api.v1.categories import router as categories_router
+from .api.v1.admin_washers_tracking import router as tracking_router
 from .database import Database
 
 # Configure structured logging
@@ -65,9 +68,7 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 # Configure CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",  # Frontend development
-    ],
+    allow_origins=["*"],  # Allow all origins for development
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],  # Specific HTTP methods
     allow_headers=["*"],
@@ -129,6 +130,24 @@ app.include_router(
     geocoding_router,
     prefix="/api/v1",
     tags=["geocoding"]
+)
+
+app.include_router(
+    washer_router,
+    prefix="/api/v1",
+    tags=["washer"]
+)
+
+app.include_router(
+    washer_extension_router,
+    prefix="/api/v1",
+    tags=["washer"]
+)
+
+app.include_router(
+    tracking_router,
+    prefix="/api/v1",
+    tags=["admin"]
 )
 
 # Include callback router separately without the /api/v1 prefix

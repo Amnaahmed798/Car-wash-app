@@ -55,6 +55,9 @@ class AuthRepository:
             password_hash=hashed_password,
             role=user_data.role,
             phone_number=user_data.phone_number,
+            cnic_id=getattr(user_data, 'cnic_id', None),
+            service_area=getattr(user_data, 'service_area', None),
+            vehicle_details=getattr(user_data, 'vehicle_details', None),
             # Set appropriate status based on role
             # OAuth users are set to ACTIVE by default since Google verifies their email
             status=(user_data.status if hasattr(user_data, 'status') and user_data.status else

@@ -127,7 +127,7 @@ export default function MembershipPage() {
 
   return (
     <LayoutWrapper>
-      <div className="min-h-screen bg-background pt-4">
+      <div className="min-h-screen bg-gradient-to-b from-blue-50 via-white to-gray-50 pt-4">
         <div className="container mx-auto px-4">
           <h1 className="text-2xl font-bold mb-2">Membership Plans</h1>
           <p className="text-gray-600 mb-6">Choose a plan that works best for you</p>
@@ -235,20 +235,20 @@ export default function MembershipPage() {
           </div>
 
           {/* Subscription Duration Card */}
-          <div className="fixed bottom-20 left-4 right-4 z-40 bg-white rounded-xl shadow-lg p-4">
-            <h3 className="text-base font-bold text-center mb-3">Select Duration</h3>
+          <div className="fixed bottom-20 left-4 right-4 z-40 bg-gradient-to-br from-primary/10 to-secondary/10 rounded-2xl shadow-xl p-5 border-2 border-primary/20">
+            <h3 className="text-base font-bold text-center mb-4 text-gray-900">Select Duration</h3>
 
             <div className="space-y-2 mb-4">
               <div
-                className={`flex items-center justify-between p-2 rounded-lg cursor-pointer ${
+                className={`flex items-center justify-between p-3 rounded-xl cursor-pointer transition-all transform ${
                   selectedDuration === 1
-                    ? 'bg-primary text-white'
-                    : 'bg-white'
+                    ? 'bg-primary text-white shadow-lg scale-105'
+                    : 'bg-white hover:bg-gray-50 hover:shadow-md'
                 }`}
                 onClick={() => setSelectedDuration(1)}
               >
                 <div>
-                  <p className="text-sm font-medium">1 Month</p>
+                  <p className="text-sm font-bold">1 Month</p>
                 </div>
                 <div className="flex items-center">
                   <span className={`${selectedDuration === 1 ? 'text-white' : 'text-primary'} font-bold text-sm`}>100%</span>
@@ -256,38 +256,38 @@ export default function MembershipPage() {
               </div>
 
               <div
-                className={`flex items-center justify-between p-2 rounded-lg cursor-pointer ${
+                className={`flex items-center justify-between p-3 rounded-xl cursor-pointer transition-all transform ${
                   selectedDuration === 3
-                    ? 'bg-primary text-white'
-                    : 'bg-white'
+                    ? 'bg-primary text-white shadow-lg scale-105'
+                    : 'bg-white hover:bg-gray-50 hover:shadow-md'
                 }`}
                 onClick={() => setSelectedDuration(3)}
               >
                 <div>
-                  <p className="text-sm font-medium">3 Months</p>
+                  <p className="text-sm font-bold">3 Months</p>
                   <p className={`text-xs ${selectedDuration === 3 ? 'text-white' : 'text-gray-600'}`}>Save 10%</p>
                 </div>
                 <div className="flex items-center">
                   <span className={`${selectedDuration === 3 ? 'text-white' : 'text-primary'} font-bold text-sm`}>90%</span>
-                  <span className={`ml-1 ${selectedDuration === 3 ? 'text-white' : 'text-green-600'} text-xs font-medium`}>Save 10%</span>
+                  <span className={`ml-1 ${selectedDuration === 3 ? 'text-white' : 'text-green-600'} text-xs font-bold`}>✓ Save 10%</span>
                 </div>
               </div>
 
               <div
-                className={`flex items-center justify-between p-2 rounded-lg cursor-pointer ${
+                className={`flex items-center justify-between p-3 rounded-xl cursor-pointer transition-all transform ${
                   selectedDuration === 6
-                    ? 'bg-primary text-white'
-                    : 'bg-white'
+                    ? 'bg-primary text-white shadow-lg scale-105'
+                    : 'bg-white hover:bg-gray-50 hover:shadow-md'
                 }`}
                 onClick={() => setSelectedDuration(6)}
               >
                 <div>
-                  <p className="text-sm font-medium">6 Months</p>
-                  <p className={`text-xs ${selectedDuration === 6 ? 'text-white' : 'text-gray-600'}`}>Save 20%</p>
+                  <p className="text-sm font-bold">6 Months</p>
+                  <p className={`text-xs ${selectedDuration === 6 ? 'text-white' : 'text-gray-600'}`}>Best Value!</p>
                 </div>
                 <div className="flex items-center">
                   <span className={`${selectedDuration === 6 ? 'text-white' : 'text-primary'} font-bold text-sm`}>80%</span>
-                  <span className={`ml-1 ${selectedDuration === 6 ? 'text-white' : 'text-green-600'} text-xs font-medium`}>Save 20%</span>
+                  <span className={`ml-1 ${selectedDuration === 6 ? 'text-white' : 'text-green-600'} text-xs font-bold`}>✓ Save 20%</span>
                 </div>
               </div>
             </div>

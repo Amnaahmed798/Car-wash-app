@@ -13,7 +13,12 @@ from ...models.database_models import (
     Service, ServiceCreate, ServiceUpdate, ServiceRead, Media, MediaRead,
     Membership, MembershipCreate, MembershipUpdate, MembershipRead
 )
+from ...models.booking_assignment import BookingAssignment, BookingAssignmentStatus
 from ...auth.jwt import get_current_admin_user, get_current_user
+from ...models.extension_request import ExtensionRequest, ExtensionRequestStatus
+import logging
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -238,19 +243,20 @@ async def create_user(
         # Hash the password if provided
         password_hash = None
         if "password" in user_data and user_data["password"]:
-            from ...auth.password import get_password_hash
-            password_hash = get_password_hash(user_data["password"])
+            from ...repositories.auth_repository import AuthRepository
+            password_hash = AuthRepository.get_password_hash(user_data["password"])
 
         # Import UserRole.Status for status
         from ...models.auth_models import UserRole
 
         # Create new user
+        # For users created by admin, automatically verify their email
         user = User(
             email=user_data["email"],
             full_name=user_data["full_name"],
             role=getattr(UserRole, role),
             status=getattr(UserStatus, status),  # Use UserStatus for status
-            email_verified=user_data.get("email_verified", False),
+            email_verified=True,  # Admin-created users are auto-verified
             phone_number=user_data.get("phone_number"),
             cnic_id=user_data.get("cnic_id"),
             service_area=user_data.get("service_area"),
@@ -530,27 +536,123 @@ async def get_bookings(
     session: Session = Depends(get_session)
 ):
     """
-    Get all bookings for admin management
+    Get all bookings for admin management with detailed washer assignment information
     """
+    import sys
+    print("[DEBUG] get_bookings() called - TEST MARKER", file=sys.stderr)
+    sys.stderr.flush()
+    # TEST: Intentional error to see if this code path executes
+    # raise Exception("TEST: If you see this error, the new code is being executed")
     try:
+        print("[DEBUG] Entering try block", file=sys.stderr)
+        sys.stderr.flush()
         bookings = session.exec(select(Booking)).all()
+        print(f"[DEBUG] Found {len(bookings)} bookings", file=sys.stderr)
         bookings_data = []
+
         for booking in bookings:
-            booking_dict = BookingRead(
-                id=booking.id,
-                customer_id=booking.customer_id,
-                washer_id=booking.washer_id,
-                service_type=booking.service_type,
-                vehicle_type=booking.vehicle_type,
-                status=booking.status,
-                booking_date=booking.booking_date,
-                assigned_at=booking.assigned_at,
-                accepted_at=booking.accepted_at,
-                completed_at=booking.completed_at,
-                total_amount=booking.total_amount,
-                created_at=booking.created_at,
-                updated_at=booking.updated_at
-            )
+            print(f"[DEBUG] Processing booking {booking.id}", file=sys.stderr)
+            # Get customer information
+            customer_name = f"Customer {booking.customer_id}" if booking.customer_id else "Unknown Customer"
+            customer_phone = None
+            car_details = ""
+            location = ""
+
+            if booking.customer_id:
+                try:
+                    customer = session.get(User, booking.customer_id)
+                    if customer:
+                        customer_name = getattr(customer, 'full_name', f"Customer {booking.customer_id}")
+                        customer_phone = getattr(customer, 'phone_number', None)
+                        car_details = getattr(customer, 'vehicle_details', '')
+                        location = getattr(customer, 'service_area', '')
+                except Exception as e:
+                    print(f"Error retrieving customer {booking.customer_id}: {str(e)}")
+
+            # Get assignments for this booking with status and washer details
+            assigned_washer_ids = []
+            confirmed_washer_ids = []
+            assigned_washers_details = []
+            try:
+                assignments = session.exec(
+                    select(BookingAssignment)
+                    .where(BookingAssignment.booking_id == booking.id)
+                ).all()
+                assigned_washer_ids = [str(assignment.washer_id) for assignment in assignments]
+                confirmed_washer_ids = [
+                    str(assignment.washer_id) for assignment in assignments
+                    if assignment.status == BookingAssignmentStatus.CONFIRMED
+                ]
+
+                # Build detailed washer assignments with user info
+                for assignment in assignments:
+                    washer_user = session.get(User, assignment.washer_id)
+                    if washer_user:
+                        assigned_washers_details.append({
+                            "washer_id": str(assignment.washer_id),
+                            "full_name": washer_user.full_name,
+                            "service_area": washer_user.service_area or '',
+                            "phone_number": washer_user.phone_number or '',
+                            "status": assignment.status.value if hasattr(assignment.status, 'value') else assignment.status,
+                            "assigned_at": assignment.assigned_at.isoformat() if assignment.assigned_at else None
+                        })
+                    else:
+                        # Washer user not found, still include with basic info
+                        assigned_washers_details.append({
+                            "washer_id": str(assignment.washer_id),
+                            "full_name": "Unknown Washer",
+                            "service_area": "",
+                            "phone_number": "",
+                            "status": assignment.status.value if hasattr(assignment.status, 'value') else assignment.status,
+                            "assigned_at": assignment.assigned_at.isoformat() if assignment.assigned_at else None
+                        })
+            except Exception as e:
+                print(f"Error retrieving assignments for booking {booking.id}: {str(e)}")
+
+            # Safely get selected services text
+            selected_services_text = None
+            try:
+                if booking.selected_services:
+                    selected_services_text = ", ".join([str(svc) for svc in (booking.selected_services or [])])
+            except Exception as e:
+                print(f"Error processing selected services for booking {booking.id}: {str(e)}")
+
+            # Calculate assignment status
+            total_required = booking.team_size or 1
+            confirmed_count = len(confirmed_washer_ids)
+
+            # Build booking dictionary with extended information
+            booking_dict = {
+                "id": str(booking.id),
+                "customer_id": str(booking.customer_id) if booking.customer_id else None,
+                "washer_id": str(booking.washer_id) if booking.washer_id else None,
+                "team_size": booking.team_size,
+                "service_type": booking.service_type,
+                "vehicle_type": booking.vehicle_type.value if hasattr(booking.vehicle_type, 'value') else booking.vehicle_type,
+                "status": booking.status.value if hasattr(booking.status, 'value') else booking.status,
+                "booking_date": booking.booking_date.isoformat() if booking.booking_date else None,
+                "booking_time": booking.booking_date.strftime("%H:%M") if booking.booking_date and hasattr(booking.booking_date, 'strftime') else None,
+                "assigned_at": booking.assigned_at.isoformat() if booking.assigned_at else None,
+                "accepted_at": booking.accepted_at.isoformat() if booking.accepted_at else None,
+                "completed_at": booking.completed_at.isoformat() if booking.completed_at else None,
+                "total_amount": float(booking.total_amount) if booking.total_amount else 0.0,
+                "selected_services": booking.selected_services or [],
+                "selected_services_text": selected_services_text,
+                "car_details": car_details,
+                "location": location,
+                "created_at": booking.created_at.isoformat() if booking.created_at else None,
+                "updated_at": booking.updated_at.isoformat() if booking.updated_at else None,
+                "customer_name": customer_name,
+                "customer_phone": customer_phone,
+                "assigned_washers": assigned_washer_ids,
+                "assigned_washers_details": assigned_washers_details,
+                "assignment_status": {
+                    "confirmed_washers": confirmed_washer_ids,
+                    "total_required": total_required,
+                    "confirmed_count": confirmed_count,
+                    "is_fully_confirmed": confirmed_count >= total_required
+                }
+            }
             bookings_data.append(booking_dict)
 
         return {
@@ -560,6 +662,157 @@ async def get_bookings(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to retrieve bookings: {str(e)}")
 
+
+@router.get("/bookings/{booking_id:uuid}/suggested-washers")
+async def get_suggested_washers(
+    booking_id: uuid.UUID,
+    current_user: UserRead = Depends(get_current_admin_user),
+    session: Session = Depends(get_session)
+):
+    """
+    Get suggested washers for a booking based on proximity and availability.
+    Returns top 5 nearest available washers with distance, travel time, and ETA.
+    """
+    from ...services.assignment_service import AssignmentService
+    import asyncio
+
+    try:
+        # Verify booking exists (booking_id is already UUID due to :uuid converter)
+        booking = session.get(Booking, booking_id)
+        if not booking:
+            raise HTTPException(status_code=404, detail="Booking not found")
+
+        # Use assignment service to get suggestions
+        assignment_service = AssignmentService(session)
+        response = await assignment_service.get_suggested_washers_response(booking_id)
+
+        return {
+            "status": "success",
+            "data": response
+        }
+
+    except ValueError as e:
+        # Booking not found or invalid data
+        raise HTTPException(status_code=404, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error getting suggested washers for booking {booking_id}: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to retrieve suggested washers: {str(e)}")
+
+@router.get("/debug/washers")
+async def debug_washers_coords(
+    current_user: UserRead = Depends(get_current_admin_user),
+    session: Session = Depends(get_session)
+):
+    """
+    Debug endpoint: Show all washers with their coordinates
+    """
+    washers = session.exec(select(User).where(User.role == UserRole.WASHER)).all()
+    return {
+        "status": "success",
+        "data": [
+            {
+                "id": str(w.id),
+                "name": w.full_name,
+                "service_area": w.service_area,
+                "latitude": w.latitude,
+                "longitude": w.longitude
+            }
+            for w in washers
+        ]
+    }
+
+@router.get("/bookings/{booking_id:uuid}/tracking")
+async def get_booking_tracking(
+    booking_id: uuid.UUID,
+    current_user: UserRead = Depends(get_current_admin_user),
+    session: Session = Depends(get_session)
+):
+    """
+    Get tracking information for a specific booking.
+    Returns booking location and assigned washers with their current GPS coordinates.
+    Used for live tracking map in admin booking details.
+    """
+    try:
+        # Get booking
+        booking = session.get(Booking, booking_id)
+        if not booking:
+            raise HTTPException(status_code=404, detail="Booking not found")
+
+        # Get booking location coordinates
+        booking_latitude = booking.latitude
+        booking_longitude = booking.longitude
+        booking_location = booking.location
+
+        # If booking doesn't have coordinates, try to geocode the location string
+        if not booking_latitude or not booking_longitude:
+            from ...services.geocoding_service import GeocodingService
+            geocoder = GeocodingService()
+            if booking_location:
+                coords = await geocoder.geocode_address(booking_location)
+                if coords:
+                    booking_latitude = coords[0]
+                    booking_longitude = coords[1]
+
+        # Get all assignments for this booking
+        assignments = session.exec(
+            select(BookingAssignment).where(BookingAssignment.booking_id == booking_id)
+        ).all()
+
+        washers_tracking = []
+        from datetime import datetime, timedelta
+        for assignment in assignments:
+            washer = session.get(User, assignment.washer_id)
+            if washer and washer.latitude and washer.longitude:
+                # Calculate deadline if estimated duration is set
+                deadline = None
+                time_remaining_minutes = None
+                if assignment.estimated_duration_minutes and assignment.assigned_at:
+                    deadline = assignment.assigned_at + timedelta(minutes=assignment.estimated_duration_minutes)
+                    # Calculate time remaining until deadline
+                    now = datetime.utcnow()
+                    if now < deadline:
+                        time_remaining = deadline - now
+                        time_remaining_minutes = int(time_remaining.total_seconds() / 60)
+                    else:
+                        time_remaining_minutes = 0  # Deadline passed
+
+                washers_tracking.append({
+                    "washer_id": str(washer.id),
+                    "full_name": washer.full_name,
+                    "phone_number": washer.phone_number,
+                    "profile_picture": washer.profile_picture,
+                    "latitude": washer.latitude,
+                    "longitude": washer.longitude,
+                    "status": assignment.status.value if hasattr(assignment.status, 'value') else assignment.status,
+                    "assigned_at": assignment.assigned_at.isoformat() if assignment.assigned_at else None,
+                    "confirmed_at": assignment.confirmed_at.isoformat() if hasattr(assignment, 'confirmed_at') and assignment.confirmed_at else None,
+                    "estimated_duration_minutes": assignment.estimated_duration_minutes,
+                    "deadline": deadline.isoformat() if deadline else None,
+                    "time_remaining_minutes": time_remaining_minutes
+                })
+
+        return {
+            "status": "success",
+            "data": {
+                "booking": {
+                    "id": str(booking.id),
+                    "location": booking_location,
+                    "latitude": booking_latitude,
+                    "longitude": booking_longitude,
+                    "service_type": booking.service_type,
+                    "status": booking.status.value if hasattr(booking.status, 'value') else booking.status
+                },
+                "washers": washers_tracking
+            }
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error fetching tracking data for booking {booking_id}: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to fetch tracking data: {str(e)}")
 
 @router.get("/bookings/{status}")
 async def get_bookings_by_status(
@@ -617,9 +870,9 @@ async def get_bookings_by_status(
         raise HTTPException(status_code=500, detail=f"Failed to retrieve bookings by status: {str(e)}")
 
 
-@router.put("/bookings/{booking_id}/status")
+@router.put("/bookings/{booking_id:uuid}/status")
 async def update_booking_status(
-    booking_id: str,
+    booking_id: uuid.UUID,
     status_data: dict,
     current_user: UserRead = Depends(get_current_admin_user),
     session: Session = Depends(get_session)
@@ -677,6 +930,7 @@ async def update_booking_status(
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to update booking status: {str(e)}")
+
 
 
 @router.post("/services")
@@ -1243,3 +1497,185 @@ async def delete_membership(
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to delete membership: {str(e)}")
+@router.get("/admin/extension-requests")
+async def list_extension_requests(
+    status: str = "PENDING",
+    current_user: UserRead = Depends(get_current_admin_user),
+    session: Session = Depends(get_session)
+):
+    """
+    Admin: List extension requests (filter by status, default PENDING)
+    """
+    try:
+        query = select(ExtensionRequest).where(ExtensionRequest.status == status)
+        requests = session.exec(query.order_by(ExtensionRequest.requested_at.desc())).all()
+
+        result = []
+        for req in requests:
+            washer = session.get(User, req.washer_id)
+            booking = session.get(Booking, req.booking_id)
+            admin = session.get(User, req.admin_id) if req.admin_id else None
+
+            result.append({
+                "request_id": str(req.id),
+                "washer": {
+                    "id": str(washer.id),
+                    "name": washer.full_name,
+                    "phone": washer.phone_number
+                } if washer else None,
+                "booking": {
+                    "id": str(booking.id),
+                    "service_type": booking.service_type if booking else "Unknown",
+                    "location": booking.location if booking else "Unknown"
+                } if booking else None,
+                "requested_minutes": req.requested_minutes,
+                "reason": req.reason,
+                "status": req.status.value if hasattr(req.status, 'value') else req.status,
+                "admin_notes": req.admin_notes,
+                "admin": admin.full_name if admin else None,
+                "requested_at": req.requested_at.isoformat() if req.requested_at else None,
+                "resolved_at": req.resolved_at.isoformat() if req.resolved_at else None
+            })
+
+        return {"status": "success", "data": result}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to fetch extension requests: {str(e)}")
+
+@router.post("/admin/extension-requests/{request_id}/approve")
+async def approve_extension_request(
+    request_id: uuid.UUID,
+    request_data: dict,
+    current_user: UserRead = Depends(get_current_admin_user),
+    session: Session = Depends(get_session)
+):
+    """
+    Admin: Approve extension request and update assignment deadline
+    """
+    try:
+        extension_request = session.get(ExtensionRequest, request_id)
+        if not extension_request:
+            raise HTTPException(status_code=404, detail="Extension request not found")
+
+        if extension_request.status != ExtensionRequestStatus.PENDING:
+            raise HTTPException(status_code=400, detail="Request has already been processed")
+
+        admin_notes = request_data.get('admin_notes', '')
+
+        # Update request status
+        extension_request.status = ExtensionRequestStatus.APPROVED
+        extension_request.admin_id = current_user.id
+        extension_request.admin_notes = admin_notes
+        extension_request.resolved_at = datetime.utcnow()
+
+        # Update the assignment with extended minutes
+        assignment = session.exec(
+            select(BookingAssignment)
+            .where(BookingAssignment.booking_id == extension_request.booking_id)
+            .where(BookingAssignment.washer_id == extension_request.washer_id)
+        ).first()
+
+        if assignment:
+            # Add extended minutes
+            if assignment.extended_minutes:
+                assignment.extended_minutes += extension_request.requested_minutes
+            else:
+                assignment.extended_minutes = extension_request.requested_minutes
+
+            # Update the deadline calculation (will be used by washer)
+            assignment.updated_at = datetime.utcnow()
+
+        session.commit()
+
+        return {
+            "status": "success",
+            "message": "Extension request approved",
+            "data": {
+                "request_id": str(extension_request.id),
+                "extended_minutes": assignment.extended_minutes if assignment else None
+            }
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to approve extension: {str(e)}")
+
+@router.post("/admin/extension-requests/{request_id}/reject")
+async def reject_extension_request(
+    request_id: uuid.UUID,
+    request_data: dict,
+    current_user: UserRead = Depends(get_current_admin_user),
+    session: Session = Depends(get_session)
+):
+    """
+    Admin: Reject extension request
+    """
+    try:
+        extension_request = session.get(ExtensionRequest, request_id)
+        if not extension_request:
+            raise HTTPException(status_code=404, detail="Extension request not found")
+
+        if extension_request.status != ExtensionRequestStatus.PENDING:
+            raise HTTPException(status_code=400, detail="Request has already been processed")
+
+        admin_notes = request_data.get('admin_notes', 'Rejected by admin')
+
+        extension_request.status = ExtensionRequestStatus.REJECTED
+        extension_request.admin_id = current_user.id
+        extension_request.admin_notes = admin_notes
+        extension_request.resolved_at = datetime.utcnow()
+
+        session.commit()
+
+        return {
+            "status": "success",
+            "message": "Extension request rejected",
+            "data": {
+                "request_id": str(extension_request.id)
+            }
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to reject extension: {str(e)}")
+
+@router.get("/osrm-route")
+async def get_route(
+    lat1: float,
+    lon1: float,
+    lat2: float,
+    lon2: float,
+):
+    """
+    Proxy to OSRM routing API - returns road path between two points.
+    Used for tracking map to show curved routes following actual roads.
+    """
+    import httpx
+    
+    try:
+        # Call OSRM public routing API
+        osrm_url = f"https://router.project-osrm.org/route/v1/driving/{lon1},{lat1};{lon2},{lat2}?overview=full&geometries=geojson"
+        
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.get(osrm_url)
+            
+            if response.status_code != 200:
+                raise HTTPException(status_code=500, detail=f"Routing service error: {response.status_code}")
+            
+            data = response.json()
+            
+            if data.get('code') != 'Ok':
+                raise HTTPException(status_code=500, detail=f"Routing error: {data.get('code')}")
+            
+            return {
+                "status": "success",
+                "data": data
+            }
+            
+    except httpx.RequestError as e:
+        raise HTTPException(status_code=500, detail=f"Failed to reach routing service: {str(e)}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to get route: {str(e)}")

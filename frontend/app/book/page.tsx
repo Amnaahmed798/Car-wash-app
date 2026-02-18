@@ -1,10 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { FaCar, FaTint, FaBroom, FaLeaf, FaHome, FaWrench, FaMagic, FaSoap, FaShower, FaChair, FaCouch, FaTachometerAlt, FaSnowflake, FaShieldAlt, FaCarSide, FaWater, FaTools, FaCalendarAlt } from 'react-icons/fa';
+import { FaCar, FaTint, FaBroom, FaLeaf, FaHome, FaWrench, FaMagic, FaSoap, FaShower, FaChair, FaCouch, FaTachometerAlt, FaSnowflake, FaShieldAlt, FaCarSide, FaWater, FaTools, FaCalendarAlt, FaClock, FaTimes } from 'react-icons/fa';
 import LayoutWrapper from '../components/layout/layout-wrapper';
 
 import LocationSearchMap from '@/components/LocationSearchMap';
@@ -50,6 +49,9 @@ export default function BookPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [suggestions, setSuggestions] = useState<any[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [showUrgentBookingModal, setShowUrgentBookingModal] = useState(false);
+  const [urgentDate, setUrgentDate] = useState('');
+  const [urgentTime, setUrgentTime] = useState('');
 
   // Get service data from URL parameters (including regeneration)
   useEffect(() => {
@@ -267,8 +269,9 @@ export default function BookPage() {
                 <p className="font-semibold text-gray-900 capitalize">{getServiceName()}</p>
               </div>
 
-              {/* View Time Slot button */}
-              <div className="w-full">
+              {/* Action Buttons */}
+              <div className="w-full space-y-3">
+                {/* View Time Slot button */}
                 <button
                   onClick={() => {
                     if (!selectedLocation) {
@@ -301,6 +304,36 @@ export default function BookPage() {
                   View Time Slot
                 </button>
 
+                {/* Urgent Booking button */}
+                <button
+                  onClick={() => {
+                    if (!selectedLocation) {
+                      alert('Please select a location first.');
+                      return;
+                    }
+                    if (!selectedServiceData) {
+                      const errorMessage = document.getElementById('service-selection-error');
+                      if (errorMessage) {
+                        errorMessage.classList.remove('hidden');
+                        setTimeout(() => {
+                          errorMessage.classList.add('hidden');
+                        }, 5000);
+                      }
+                      return;
+                    }
+                    setShowUrgentBookingModal(true);
+                  }}
+                  disabled={!selectedLocation}
+                  className={`w-full py-3 px-4 rounded-xl font-bold transition-colors ${
+                    selectedLocation
+                      ? 'bg-red-500 text-white hover:bg-red-600 active:bg-red-700 cursor-pointer'
+                      : 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                  }`}
+                >
+                  <FaClock className="inline-block mr-2" />
+                  Urgent Booking
+                </button>
+
                 {/* Beautiful error message with arrow */}
                 <div id="service-selection-error" className="hidden mt-4">
                   <div className="bg-red-100 border-l-4 border-red-500 text-red-700 p-4 rounded-lg relative">
@@ -310,7 +343,6 @@ export default function BookPage() {
                       </svg>
                       <p className="text-sm font-medium">Please select the services first to select time slots</p>
                     </div>
-
                     {/* Arrow pointing towards the service selection card */}
                     <div className="absolute -bottom-3 left-1/2 transform -translate-x-1/2 rotate-45 bg-red-500 w-4 h-4"></div>
                   </div>
@@ -320,6 +352,88 @@ export default function BookPage() {
           </div>
         </div>
       </div>
+
+      {/* Urgent Booking Modal */}
+      {showUrgentBookingModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl shadow-xl p-6 max-w-md w-full max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-center mb-4">
+              <h2 className="text-xl font-bold text-gray-900">Urgent Booking</h2>
+              <button
+                onClick={() => {
+                  setShowUrgentBookingModal(false);
+                  setUrgentDate('');
+                  setUrgentTime('');
+                }}
+                className="text-gray-400 hover:text-gray-600"
+              >
+                <FaTimes className="text-xl" />
+              </button>
+            </div>
+
+            <div className="mb-4">
+              <p className="text-sm text-gray-600 mb-4">
+                Enter your preferred date and time for immediate booking. We'll try to accommodate your request.
+              </p>
+
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    <FaCalendarAlt className="inline-block mr-2" />
+                    Select Date
+                  </label>
+                  <input
+                    type="date"
+                    value={urgentDate}
+                    onChange={(e) => setUrgentDate(e.target.value)}
+                    min={new Date().toISOString().split('T')[0]}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    <FaClock className="inline-block mr-2" />
+                    Select Time
+                  </label>
+                  <input
+                    type="time"
+                    value={urgentTime}
+                    onChange={(e) => setUrgentTime(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary"
+                    required
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex space-x-3">
+              <button
+                onClick={() => {
+                  if (!urgentDate || !urgentTime) {
+                    alert('Please select both date and time');
+                    return;
+                  }
+
+                  setShowUrgentBookingModal(false);
+
+                  // Navigate to checkout with the urgent date and time
+                  const url = `/book/checkout?selectedData=${encodeURIComponent(JSON.stringify(selectedServiceData))}&date=${urgentDate}&time=${urgentTime}&location=${encodeURIComponent(JSON.stringify(selectedLocation))}&urgent=true`;
+                  router.push(url);
+                }}
+                className="flex-1 bg-primary text-white py-3 px-4 rounded-xl font-bold hover:bg-secondary hover:text-primary transition-colors"
+              >
+                Proceed to Checkout
+              </button>
+            </div>
+
+            <p className="text-xs text-gray-500 mt-4 text-center">
+              This will skip the time slot selection and proceed directly to checkout with your chosen date and time.
+            </p>
+          </div>
+        </div>
+      )}
     </LayoutWrapper>
   );
 }

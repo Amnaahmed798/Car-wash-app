@@ -165,7 +165,7 @@ useEffect(() => {
 
   return (
     <LayoutWrapper>
-      <div className="min-h-screen bg-background pt-4">
+      <div className="min-h-screen bg-gradient-to-b from-blue-50 via-white to-gray-50 pt-4">
         <div className="container mx-auto px-4">
           <h1 className="text-2xl font-bold mb-6 text-center">Select Time Slot</h1>
 

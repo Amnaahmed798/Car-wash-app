@@ -695,7 +695,7 @@ const ServiceDetailPage: React.FC<ServicePageProps> = ({ params }) => {
 
   return (
     <>
-      <div className="min-h-screen bg-white">
+      <div className="min-h-screen bg-gradient-to-b from-blue-50 via-white to-gray-50">
         <div className="max-w-4xl mx-auto px-4 py-6">
           <div className="flex items-center mb-6">
             <img 
@@ -738,57 +738,42 @@ const ServiceDetailPage: React.FC<ServicePageProps> = ({ params }) => {
 
             {/* Category 1 */}
             <div className="mb-8">
-              <div className="flex items-start mb-4">
-                <div className="flex flex-col items-center mr-4 flex-shrink-0">
-                  <div
-                    className="w-16 h-16 rounded-full bg-yellow-100 flex items-center justify-center mb-2 cursor-pointer overflow-hidden"
-                    onClick={() => {
-                      categorizedServices.category1.services.forEach(service => {
-                        const isSelected = !service.isSelected;
-                        handleServiceSelection(service.id, isSelected);
-                      });
-                    }}
-                  >
-                    <img
-                      src={categorizedServices.category1.image}
-                      alt={categorizedServices.category1.title}
-                      className="w-full h-full object-cover"
-                      onError={(e) => {(e.currentTarget as HTMLImageElement).src = "https://placehold.co/64x64/f59e0b/white?text=Cat1";}}
-                    />
-                  </div>
-                  <div className="text-center">
-                    <h3 className="text-lg font-semibold text-gray-900">{categorizedServices.category1.title.split(' ')[0]}</h3>
-                    <span className="text-xs text-gray-500 block mt-1">{categorizedServices.category1.title.split(' ')[1] || 'Services'}</span>
-                  </div>
-                </div>
-
-                <div className="mx-4 border-l border-gray-200 min-h-[80px] self-stretch"></div>
-
+              <h3 className="text-lg font-bold text-gray-900 mb-4">{categorizedServices.category1.title}</h3>
+              <div className="flex flex-wrap gap-4 justify-start">
                 <div className="flex-1">
-                  <div className="flex flex-wrap gap-3">
+                  <div className="flex flex-wrap gap-3 md:gap-4">
                     {categorizedServices.category1.services.map((service) => {
                       const serviceImage = getServiceImage(service.name, serviceSlug, service);
                       return (
-                        <div key={service.id} className="flex flex-col items-center">
-                          <div
-                            onClick={() => handleServiceSelection(service.id, !service.isSelected)}
-                            className={`w-20 h-20 rounded-full flex items-center justify-center cursor-pointer transition-all overflow-hidden ${
-                              service.isSelected
-                                ? 'border-2 border-primary ring-2 ring-primary/30'
-                                : 'border-2 border-gray-200 hover:border-primary/30'
-                            }`}
-                          >
-                            <img
-                              src={serviceImage}
-                              alt={service.name}
-                              className="w-full h-full object-cover"
-                              onError={(e) => {(e.currentTarget as HTMLImageElement).src = `https://placehold.co/80x80/0f766e/white?text=${service.name.charAt(0)}`;}}
-                            />
+                        <div key={service.id} className="flex flex-col items-center gap-3">
+                          <div className="relative">
+                            <div
+                              onClick={() => handleServiceSelection(service.id, !service.isSelected)}
+                              className={`w-28 h-28 rounded-full flex items-center justify-center cursor-pointer transition-all overflow-hidden transform shadow-xl border-4 ${
+                                service.isSelected
+                                  ? 'border-primary bg-gradient-to-br from-primary/20 to-primary/10 scale-110 shadow-2xl'
+                                  : 'border-gray-200 hover:border-primary hover:shadow-2xl hover:scale-110 bg-gradient-to-br from-gray-50 to-gray-100'
+                              }`}
+                            >
+                              <img
+                                src={serviceImage}
+                                alt={service.name}
+                                className="w-full h-full object-cover"
+                                onError={(e) => {(e.currentTarget as HTMLImageElement).src = `https://placehold.co/112x112/0f766e/white?text=${service.name.charAt(0)}`;}}
+                              />
+                            </div>
+                            {service.isSelected && (
+                              <div className="absolute -top-2 -right-2 w-8 h-8 bg-primary rounded-full flex items-center justify-center text-white font-bold text-lg shadow-2xl border-3 border-white z-10">
+                                ✓
+                              </div>
+                            )}
                           </div>
-                          <span className="text-xs mt-1 text-center max-w-[80px] truncate" title={service.name}>{service.name}</span>
-                          <button onClick={() => router.push(`/services/${serviceSlug}/details/${service.slug}`)} className="mt-1 text-xs text-primary hover:text-primary/80 font-medium">
-                           View Detail
-                          </button>
+                          <div className="text-center w-28">
+                            <p className="text-sm font-bold text-gray-900 line-clamp-2 leading-tight">{service.name}</p>
+                            <button onClick={() => router.push(`/services/${serviceSlug}/details/${service.slug}`)} className="mt-2 px-4 py-2 text-xs font-bold text-white bg-gradient-to-r from-primary via-primary to-primary/90 rounded-full hover:from-primary/90 hover:via-primary/85 hover:to-primary/80 shadow-lg hover:shadow-xl transition-all transform hover:scale-110 active:scale-95">
+                              View Details
+                            </button>
+                          </div>
                         </div>
                       );
                     })}
@@ -800,57 +785,42 @@ const ServiceDetailPage: React.FC<ServicePageProps> = ({ params }) => {
             {/* Category 2 */}
             {categorizedServices.category2.services.length > 0 && (
               <div className="mb-8">
-                <div className="flex items-start mb-4">
-                  <div className="flex flex-col items-center mr-4 flex-shrink-0">
-                    <div
-                      className="w-16 h-16 rounded-full bg-green-100 flex items-center justify-center mb-2 cursor-pointer overflow-hidden"
-                      onClick={() => {
-                        categorizedServices.category2.services.forEach(service => {
-                          const isSelected = !service.isSelected;
-                          handleServiceSelection(service.id, isSelected);
-                        });
-                      }}
-                    >
-                      <img
-                        src={categorizedServices.category2.image}
-                        alt={categorizedServices.category2.title}
-                        className="w-full h-full object-cover"
-                        onError={(e) => {(e.currentTarget as HTMLImageElement).src = "https://placehold.co/64x64/10b981/white?text=Cat2";}}
-                      />
-                    </div>
-                    <div className="text-center">
-                      <h3 className="text-lg font-semibold text-gray-900">{categorizedServices.category2.title.split(' ')[0]}</h3>
-                      <span className="text-xs text-gray-500 block mt-1">{categorizedServices.category2.title.split(' ')[1] || 'Services'}</span>
-                    </div>
-                  </div>
-
-                  <div className="mx-4 border-l border-gray-200 min-h-[80px] self-stretch"></div>
-
-                  <div className="flex-1">
-                    <div className="flex flex-wrap gap-3">
+                <h3 className="text-lg font-bold text-gray-900 mb-4">{categorizedServices.category2.title}</h3>
+                <div className="flex flex-wrap gap-4 justify-start">
+                  <div className="flex-1 w-full">
+                    <div className="flex flex-wrap gap-3 md:gap-4">
                       {categorizedServices.category2.services.map((service) => {
                         const serviceImage = getServiceImage(service.name, serviceSlug, service);
                         return (
-                          <div key={service.id} className="flex flex-col items-center">
-                            <div
-                              onClick={() => handleServiceSelection(service.id, !service.isSelected)}
-                              className={`w-20 h-20 rounded-full flex items-center justify-center cursor-pointer transition-all overflow-hidden ${
-                                service.isSelected
-                                  ? 'border-2 border-primary ring-2 ring-primary/30'
-                                  : 'border-2 border-gray-200 hover:border-primary/30'
-                              }`}
-                            >
-                              <img
-                                src={serviceImage}
-                                alt={service.name}
-                                className="w-full h-full object-cover"
-                                onError={(e) => {(e.currentTarget as HTMLImageElement).src = `https://placehold.co/80x80/0f766e/white?text=${service.name.charAt(0)}`;}}
-                              />
+                          <div key={service.id} className="flex flex-col items-center gap-3">
+                            <div className="relative">
+                              <div
+                                onClick={() => handleServiceSelection(service.id, !service.isSelected)}
+                                className={`w-28 h-28 rounded-full flex items-center justify-center cursor-pointer transition-all overflow-hidden transform shadow-xl border-4 ${
+                                  service.isSelected
+                                    ? 'border-primary bg-gradient-to-br from-primary/20 to-primary/10 scale-110 shadow-2xl'
+                                    : 'border-gray-200 hover:border-primary hover:shadow-2xl hover:scale-110 bg-gradient-to-br from-gray-50 to-gray-100'
+                                }`}
+                              >
+                                <img
+                                  src={serviceImage}
+                                  alt={service.name}
+                                  className="w-full h-full object-cover"
+                                  onError={(e) => {(e.currentTarget as HTMLImageElement).src = `https://placehold.co/112x112/0f766e/white?text=${service.name.charAt(0)}`;}}
+                                />
+                              </div>
+                              {service.isSelected && (
+                                <div className="absolute -top-2 -right-2 w-8 h-8 bg-primary rounded-full flex items-center justify-center text-white font-bold text-lg shadow-2xl border-3 border-white z-10">
+                                  ✓
+                                </div>
+                              )}
                             </div>
-                            <span className="text-xs mt-1 text-center max-w-[80px] truncate" title={service.name}>{service.name}</span>
-                            <button onClick={() => router.push(`/services/${serviceSlug}/details/${service.slug}`)} className="mt-1 text-xs text-primary hover:text-primary/80 font-medium">
-                             View Detail
-                            </button>
+                            <div className="text-center w-28">
+                              <p className="text-sm font-bold text-gray-900 line-clamp-2 leading-tight">{service.name}</p>
+                              <button onClick={() => router.push(`/services/${serviceSlug}/details/${service.slug}`)} className="mt-2 px-4 py-2 text-xs font-bold text-white bg-gradient-to-r from-primary via-primary to-primary/90 rounded-full hover:from-primary/90 hover:via-primary/85 hover:to-primary/80 shadow-lg hover:shadow-xl transition-all transform hover:scale-110 active:scale-95">
+                                View Details
+                              </button>
+                            </div>
                           </div>
                         );
                       })}

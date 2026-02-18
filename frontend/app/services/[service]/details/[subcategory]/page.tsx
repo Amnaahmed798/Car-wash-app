@@ -3,6 +3,7 @@
 import { useParams } from 'next/navigation';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
 
 interface ServiceType {
   id: string;
@@ -779,35 +780,13 @@ export default function SubServiceDetailPage() {
     );
   }
 
-  // Function to render the service image
-  const renderServiceImage = () => {
-    // Use image_path from service if available
-    if (service.image_path && service.image_path.trim() !== '') {
-      // If the image_path starts with uploads/, prepend the backend URL
-      const imagePath = service.image_path.startsWith('/uploads/') || service.image_path.startsWith('uploads/')
-        ? `${process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8000'}${service.image_path.startsWith('/') ? '' : '/'}${service.image_path}`
-        : service.image_path;
+  // Function to get image path
+  const getImagePath = (imagePath: string) => {
+    if (!imagePath || imagePath.trim() === '') return "https://placehold.co/500x400/0f766e/white?text=Service";
 
-      return (
-        <img
-          src={imagePath}
-          alt={service.name}
-          className="w-16 h-16 object-cover rounded-full"
-          onError={(e) => {
-            (e.currentTarget as HTMLImageElement).src = "https://placehold.co/64x64/0f766e/white?text=Svc";
-          }}
-        />
-      );
-    }
-
-    // Default fallback
-    return (
-      <img
-        src="https://placehold.co/64x64/0f766e/white?text=Svc"
-        alt={service.name}
-        className="w-16 h-16 object-cover rounded-full"
-      />
-    );
+    return imagePath.startsWith('/uploads/') || imagePath.startsWith('uploads/')
+      ? `${process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8000'}${imagePath.startsWith('/') ? '' : '/'}${imagePath}`
+      : imagePath;
   };
 
   // Function to handle adding service to cart
@@ -831,62 +810,144 @@ export default function SubServiceDetailPage() {
   return (
     <div className="min-h-screen bg-gray-50 py-8">
       <div className="max-w-4xl mx-auto px-4">
-        <button
+        <motion.button
           onClick={() => router.back()}
-          className="mb-6 flex items-center text-primary hover:text-primary/80 font-medium"
+          className="mb-6 flex items-center justify-center w-10 h-10 rounded-full bg-primary text-white hover:bg-primary/80 shadow-lg transition-all"
+          whileHover={{ scale: 1.1 }}
+          whileTap={{ scale: 0.95 }}
+          title="Go back"
         >
-          ← Back to {serviceSlug.replace('-', ' ')} {/* Now safe to use replace() */}
-        </button>
+          <span className="text-2xl font-black">←</span>
+        </motion.button>
 
-        <div className="bg-white rounded-lg shadow-md overflow-hidden">
-          {/* Service Header */}
-          <div className="p-6 border-b">
-            <div className="flex items-start">
-              <div className="mr-4">
-                {renderServiceImage()}
-              </div>
-              <div>
-                <h1 className="text-2xl font-bold text-gray-900">{service.name}</h1>
-                <p className="text-gray-600 mt-1">{service.description}</p>
-                <div className="mt-2 inline-block bg-primary/20 text-primary text-xs px-2 py-1 rounded-full">
-                  {service.category}
-                </div>
-              </div>
-            </div>
+        <motion.div
+          className="bg-white rounded-2xl shadow-2xl overflow-hidden"
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5 }}
+        >
+          {/* Service Image */}
+          <div className="relative w-full bg-gradient-to-br from-gray-100 to-gray-200 overflow-hidden rounded-t-2xl">
+            <motion.img
+              src={getImagePath(service.image_path || '')}
+              alt={service.name}
+              className="w-full h-64 sm:h-80 md:h-96 object-cover"
+              initial={{ opacity: 0, scale: 1.05 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ duration: 0.4 }}
+              onError={(e) => {
+                (e.currentTarget as HTMLImageElement).src = "https://placehold.co/500x400/0f766e/white?text=Service";
+              }}
+            />
           </div>
+
+          {/* Service Header */}
+          <motion.div
+            className="p-6 md:p-8 border-b border-gray-200"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.2 }}
+          >
+            <div>
+              <motion.h1
+                className="text-2xl sm:text-3xl md:text-4xl font-bold text-gray-900"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ delay: 0.3 }}
+              >
+                {service.name}
+              </motion.h1>
+              <motion.p
+                className="text-gray-600 mt-3 text-sm sm:text-base"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ delay: 0.4 }}
+              >
+                {service.description}
+              </motion.p>
+              <motion.div
+                className="mt-4 inline-block bg-gradient-to-r from-primary/20 to-primary/10 text-primary text-xs sm:text-sm px-4 py-2 rounded-full font-bold"
+                initial={{ scale: 0 }}
+                animate={{ scale: 1 }}
+                transition={{ delay: 0.5, type: "spring" }}
+              >
+                {service.category.toUpperCase()}
+              </motion.div>
+            </div>
+          </motion.div>
 
           {/* Service Details */}
-          <div className="p-6">
-            <h2 className="text-lg font-semibold text-gray-900 mb-3">Service Details</h2>
-            <p className="text-gray-700 leading-relaxed mb-6">{service.detailedDescription}</p>
-            
+          <motion.div
+            className="p-6 md:p-8"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ delay: 0.4 }}
+          >
+            <motion.h2
+              className="text-xl sm:text-2xl font-bold text-gray-900 mb-4"
+              initial={{ opacity: 0, x: -20 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ delay: 0.5 }}
+            >
+              Service Details
+            </motion.h2>
+            <motion.p
+              className="text-gray-700 leading-relaxed mb-6 text-sm sm:text-base"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ delay: 0.6 }}
+            >
+              {service.detailedDescription}
+            </motion.p>
+
             {/* Price Display */}
             {price && (
-              <div className="bg-gray-50 p-4 rounded-lg mb-6">
+              <motion.div
+                className="bg-gradient-to-r from-primary/10 to-primary/5 p-6 rounded-xl border-2 border-primary/20 mb-6"
+                initial={{ scale: 0.95, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ delay: 0.7, type: "spring" }}
+              >
                 <div className="flex items-center justify-between">
-                  <span className="text-gray-700 font-medium">Price:</span>
-                  <span className="text-2xl font-bold text-primary">${price.toFixed(2)}</span>
+                  <span className="text-gray-700 font-semibold text-lg">Price:</span>
+                  <motion.span
+                    className="text-3xl sm:text-4xl font-bold text-primary"
+                    initial={{ scale: 0 }}
+                    animate={{ scale: 1 }}
+                    transition={{ delay: 0.8, type: "spring" }}
+                  >
+                    ${price.toFixed(2)}
+                  </motion.span>
                 </div>
-              </div>
+              </motion.div>
             )}
-          </div>
+          </motion.div>
 
           {/* Action Buttons */}
-          <div className="p-6 border-t bg-gray-50 flex justify-end space-x-3">
-            <button
+          <motion.div
+            className="p-6 md:p-8 border-t bg-gradient-to-r from-gray-50 to-gray-100 flex flex-col sm:flex-row justify-end gap-3"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.8 }}
+          >
+            <motion.button
               onClick={() => router.back()}
-              className="py-2 px-4 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-100 font-medium"
+              className="py-3 px-6 border-2 border-gray-300 rounded-lg text-gray-700 hover:bg-white hover:border-gray-400 font-bold transition-all"
+              whileHover={{ scale: 1.05 }}
+              whileTap={{ scale: 0.98 }}
             >
-              Back
-            </button>
-            <button
+              ← Back
+            </motion.button>
+            <motion.button
               onClick={handleAddToOrder}
-              className="py-2 px-4 bg-primary text-white rounded-md hover:bg-secondary hover:text-primary font-medium"
+              className="py-3 px-8 bg-gradient-to-r from-primary to-primary/80 text-white rounded-lg hover:from-primary/90 hover:to-primary/70 font-bold shadow-lg transition-all flex items-center justify-center gap-2"
+              whileHover={{ scale: 1.05 }}
+              whileTap={{ scale: 0.98 }}
             >
-              Add to Order
-            </button>
-          </div>
-        </div>
+              ✓ Add to Order
+            </motion.button>
+          </motion.div>
+        </motion.div>
       </div>
     </div>
   );

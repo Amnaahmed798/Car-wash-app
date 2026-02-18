@@ -98,9 +98,6 @@ const WorkingMapComponent = ({
         center={[initialPosition.lat, initialPosition.lng]}
         zoom={12}
         style={{ height: '100%', width: '100%' }}
-        whenCreated={(map) => {
-          mapRef.current = map;
-        }}
         maxBounds={[
           [16.0, 34.5], // SW Saudi Arabia
           [32.2, 55.7], // NE Saudi Arabia
