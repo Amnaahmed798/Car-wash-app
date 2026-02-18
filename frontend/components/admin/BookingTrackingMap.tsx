@@ -81,6 +81,7 @@ const BookingTrackingMap = ({ bookingId, className = '' }: BookingTrackingMapPro
   const [LeafletComponents, setLeafletComponents] = useState<any>(null);
   const [routePaths, setRoutePaths] = useState<{ [key: string]: [number, number][] }>({});
   const [routeLoading, setRouteLoading] = useState<{ [washerId: string]: boolean }>({});
+  const [routeProgress, setRouteProgress] = useState<{ [washerId: string]: number }>({});
   const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
   // Load Leaflet on mount
@@ -232,6 +233,66 @@ const BookingTrackingMap = ({ bookingId, className = '' }: BookingTrackingMapPro
     };
 
     fetchRoutes();
+  }, [trackingData, routePaths]);
+
+  // Calculate route progress - how far along the route is the washer
+  const calculateRouteProgress = (
+    washerLat: number,
+    washerLon: number,
+    routeCoords: [number, number][],
+    destinationLat: number,
+    destinationLon: number
+  ): number => {
+    if (!routeCoords || routeCoords.length < 2) return 0;
+
+    // Calculate distance from washer to start of route
+    const distToStart = Math.sqrt(
+      Math.pow(washerLat - routeCoords[0][0], 2) +
+      Math.pow(washerLon - routeCoords[0][1], 2)
+    );
+
+    // Calculate total route distance
+    let totalDistance = 0;
+    for (let i = 0; i < routeCoords.length - 1; i++) {
+      totalDistance += Math.sqrt(
+        Math.pow(routeCoords[i + 1][0] - routeCoords[i][0], 2) +
+        Math.pow(routeCoords[i + 1][1] - routeCoords[i][1], 2)
+      );
+    }
+
+    // Add distance from end of route to destination
+    totalDistance += Math.sqrt(
+      Math.pow(destinationLat - routeCoords[routeCoords.length - 1][0], 2) +
+      Math.pow(destinationLon - routeCoords[routeCoords.length - 1][1], 2)
+    );
+
+    // Calculate progress (0-100)
+    if (totalDistance === 0) return 100;
+    return Math.min(100, Math.max(0, (totalDistance - distToStart) / totalDistance * 100));
+  };
+
+  // Update progress when tracking data or routes change
+  useEffect(() => {
+    if (!trackingData || !trackingData.washers.length) return;
+
+    const newProgress: { [washerId: string]: number } = {};
+    for (const washer of trackingData.washers) {
+      if (washer.status.toUpperCase() === 'ON_THE_WAY') {
+        const cacheKey = `${washer.latitude},${washer.longitude},${trackingData.booking.latitude},${trackingData.booking.longitude}`;
+        const route = routePaths[cacheKey];
+
+        if (route) {
+          newProgress[washer.washer_id] = calculateRouteProgress(
+            washer.latitude,
+            washer.longitude,
+            route,
+            trackingData.booking.latitude!,
+            trackingData.booking.longitude!
+          );
+        }
+      }
+    }
+    setRouteProgress(newProgress);
   }, [trackingData, routePaths]);
 
   // Custom icons
@@ -398,19 +459,91 @@ const BookingTrackingMap = ({ bookingId, className = '' }: BookingTrackingMapPro
               .filter(washer => washer.latitude && washer.longitude && washer.status.toUpperCase() === 'ON_THE_WAY')
               .map((washer) => {
                 const cacheKey = `${washer.latitude},${washer.longitude},${trackingData.booking.latitude},${trackingData.booking.longitude}`;
+                const route = routePaths[cacheKey];
+                const progress = routeProgress[washer.washer_id] || 0;
+
+                // Calculate completed portion of route for animation
+                let completedRoute: [number, number][] = [];
+                if (route && progress > 0) {
+                  const progressFraction = progress / 100;
+                  let distanceCovered = 0;
+                  let totalDistance = 0;
+
+                  // Calculate total distance
+                  for (let i = 0; i < route.length - 1; i++) {
+                    totalDistance += Math.sqrt(
+                      Math.pow(route[i + 1][0] - route[i][0], 2) +
+                      Math.pow(route[i + 1][1] - route[i][1], 2)
+                    );
+                  }
+
+                  // Find the point that represents current progress
+                  const targetDistance = totalDistance * progressFraction;
+                  distanceCovered = 0;
+
+                  for (let i = 0; i < route.length; i++) {
+                    completedRoute.push(route[i]);
+                    if (i < route.length - 1) {
+                      const segmentDistance = Math.sqrt(
+                        Math.pow(route[i + 1][0] - route[i][0], 2) +
+                        Math.pow(route[i + 1][1] - route[i][1], 2)
+                      );
+                      if (distanceCovered + segmentDistance >= targetDistance) {
+                        // Interpolate the final point
+                        const remaining = targetDistance - distanceCovered;
+                        const fraction = remaining / segmentDistance;
+                        completedRoute.push([
+                          route[i][0] + (route[i + 1][0] - route[i][0]) * fraction,
+                          route[i][1] + (route[i + 1][1] - route[i][1]) * fraction,
+                        ]);
+                        break;
+                      }
+                      distanceCovered += segmentDistance;
+                    }
+                  }
+                }
+
                 return (
-                  <LeafletComponents.Polyline
-                    key={`route-${washer.washer_id}`}
-                    positions={routePaths[cacheKey] || [
-                      [trackingData.booking.latitude!, trackingData.booking.longitude!],
-                      [washer.latitude, washer.longitude]
-                    ]}
-                    color="#3b82f6"
-                    weight={6}
-                    opacity={1}
-                    lineCap="round"
-                    lineJoin="round"
-                  />
+                  <div key={`route-${washer.washer_id}`}>
+                    {/* Full route in light blue background */}
+                    <LeafletComponents.Polyline
+                      positions={route || [
+                        [trackingData.booking.latitude!, trackingData.booking.longitude!],
+                        [washer.latitude, washer.longitude]
+                      ]}
+                      color="#e0e7ff"
+                      weight={6}
+                      opacity={0.4}
+                      lineCap="round"
+                      lineJoin="round"
+                    />
+
+                    {/* Animated progress line overlay */}
+                    {completedRoute.length > 1 && (
+                      <LeafletComponents.Polyline
+                        positions={completedRoute}
+                        color="#10b981"
+                        weight={6}
+                        opacity={1}
+                        lineCap="round"
+                        lineJoin="round"
+                        dashArray="5, 5"
+                      />
+                    )}
+
+                    {/* Full route outline for better visibility */}
+                    <LeafletComponents.Polyline
+                      positions={route || [
+                        [trackingData.booking.latitude!, trackingData.booking.longitude!],
+                        [washer.latitude, washer.longitude]
+                      ]}
+                      color="#3b82f6"
+                      weight={2}
+                      opacity={0.6}
+                      lineCap="round"
+                      lineJoin="round"
+                    />
+                  </div>
                 );
               })
           )}
@@ -431,6 +564,22 @@ const BookingTrackingMap = ({ bookingId, className = '' }: BookingTrackingMapPro
                   <LeafletComponents.Popup className="rounded-lg shadow-lg">
                     <div className="text-center p-2 min-w-[160px]">
                       <strong className="text-base text-blue-700">{washer.full_name}</strong>
+                      {/* Progress bar for ON_THE_WAY status */}
+                      {washer.status.toUpperCase() === 'ON_THE_WAY' && (
+                        <div className="mt-2 mb-1">
+                          <div className="text-xs text-gray-600 mb-1">
+                            {Math.round(routeProgress[washer.washer_id] || 0)}% to destination
+                          </div>
+                          <div className="w-full h-2 bg-gray-200 rounded-full overflow-hidden">
+                            <motion.div
+                              className="h-full bg-gradient-to-r from-green-400 to-green-600 rounded-full"
+                              initial={{ width: '0%' }}
+                              animate={{ width: `${routeProgress[washer.washer_id] || 0}%` }}
+                              transition={{ duration: 0.5, ease: 'easeInOut' }}
+                            />
+                          </div>
+                        </div>
+                      )}
                       <div className="mt-2 space-y-1.5 text-xs">
                         <div className="flex items-center justify-center gap-1 text-gray-700">
                           <span className="font-medium">Status:</span>
