@@ -66,6 +66,13 @@ export class WasherService {
 
   static async getWasherBookings(status?: string, limit: number = 20, offset: number = 0): Promise<{ data: WasherBooking[] }> {
     try {
+      const token = localStorage.getItem('access_token');
+      
+      // Debug logging
+      console.log('[WasherService] Fetching bookings...');
+      console.log('[WasherService] Token exists:', !!token);
+      console.log('[WasherService] Token preview:', token ? token.substring(0, 20) + '...' : 'N/A');
+      
       let url = `${AppConfig.getBackendUrl()}/api/v1/washer/bookings?limit=${limit}&offset=${offset}`;
       if (status) {
         url += `&status=${status}`;
@@ -75,24 +82,36 @@ export class WasherService {
         method: 'GET',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${localStorage.getItem('access_token')}`,
+          'Authorization': token ? `Bearer ${token}` : '',
         },
         credentials: 'include',
       });
 
+      console.log('[WasherService] Response status:', response.status);
+
       if (!response.ok) {
+        const errorText = await response.text();
+        console.error('[WasherService] Error response:', errorText);
+        
+        if (response.status === 401) {
+          throw new Error('Authentication failed. Please log in again.');
+        }
+        if (response.status === 403) {
+          throw new Error('Access denied. Only washers can access this endpoint.');
+        }
         throw new Error(`HTTP error! status: ${response.status}`);
       }
 
       const result = await response.json();
+      console.log('[WasherService] Bookings received:', result.data?.length || 0);
 
       if (result.status !== 'success') {
         throw new Error(result.message || 'Failed to fetch bookings');
       }
 
       return result;
-    } catch (error) {
-      console.error('Error fetching bookings:', error);
+    } catch (error: any) {
+      console.error('[WasherService] Error fetching bookings:', error.message);
       throw error;
     }
   }
@@ -263,13 +282,26 @@ export class WasherService {
 
   static async logout() {
     try {
-      // Clear tokens from localStorage
-      localStorage.removeItem('access_token');
-      localStorage.removeItem('refresh_token');
-      localStorage.removeItem('user');
+      // Call backend logout endpoint to clear GPS coordinates and invalidate token
+      const token = localStorage.getItem('access_token');
+      if (token) {
+        const response = await fetch(`${AppConfig.getBackendUrl()}/api/v1/auth/logout`, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+        });
+
+        if (!response.ok) {
+          console.warn('Logout endpoint returned error, but continuing with localStorage cleanup');
+        }
+      }
     } catch (error) {
-      console.error('Error during logout:', error);
-      // Still clear tokens even if there's an error
+      console.error('Error during logout API call:', error);
+      // Continue to cleanup localStorage even if API fails
+    } finally {
+      // Always clear tokens from localStorage
       localStorage.removeItem('access_token');
       localStorage.removeItem('refresh_token');
       localStorage.removeItem('user');

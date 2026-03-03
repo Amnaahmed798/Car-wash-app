@@ -1,12 +1,21 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+export const dynamic = 'force-dynamic';
+
+import { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { FaCar, FaTint, FaBroom, FaLeaf, FaHome, FaWrench, FaMagic, FaSoap, FaShower, FaChair, FaCouch, FaTachometerAlt, FaSnowflake, FaShieldAlt, FaCarSide, FaWater, FaTools, FaCalendarAlt, FaClock, FaTimes } from 'react-icons/fa';
 import LayoutWrapper from '../components/layout/layout-wrapper';
+import dynamicImport from 'next/dynamic';
+import { useI18n } from '@/lib/i18n';
 
 import LocationSearchMap from '@/components/LocationSearchMap';
+
+const BookingTrackingMap = dynamicImport(
+  () => import('@/components/admin/BookingTrackingMap'),
+  { ssr: false, loading: () => <div className="h-full bg-gray-100 animate-pulse"></div> }
+);
 
 // Define the location type
 interface Location {
@@ -35,12 +44,14 @@ interface Service {
 interface SelectedServiceData {
   serviceSlug: string;
   serviceName: string;
-  serviceImage?: string; // Add service image property
+  serviceImage?: string;
   selectedServices: Service[];
   selectedVehicleType: VehicleType;
 }
 
-export default function BookPage() {
+// Content component that uses useSearchParams
+function BookPageContent() {
+  const { t } = useI18n();
   const searchParams = useSearchParams();
   const router = useRouter();
   const [selectedLocation, setSelectedLocation] = useState<Location | null>(null);
@@ -52,66 +63,74 @@ export default function BookPage() {
   const [showUrgentBookingModal, setShowUrgentBookingModal] = useState(false);
   const [urgentDate, setUrgentDate] = useState('');
   const [urgentTime, setUrgentTime] = useState('');
+  const [trackingBookingId, setTrackingBookingId] = useState<string | null>(null);
+
+  // Check for trackingBookingId in URL params
+  useEffect(() => {
+    if (!searchParams) return;
+
+    const bookingId = searchParams.get('trackingBookingId');
+    if (bookingId) {
+      setTrackingBookingId(bookingId);
+    }
+  }, [searchParams]);
 
   // Get service data from URL parameters (including regeneration)
   useEffect(() => {
-  if (!searchParams) return; // Guard: exit if null
+    if (!searchParams) return;
 
-  // Check for regeneration parameter first
-  const regenerateParam = searchParams.get('regenerate');
-  if (regenerateParam) {
-    try {
-      const bookingDetails = JSON.parse(decodeURIComponent(regenerateParam));
+    // Check for regeneration parameter first
+    const regenerateParam = searchParams.get('regenerate');
+    if (regenerateParam) {
+      try {
+        const bookingDetails = JSON.parse(decodeURIComponent(regenerateParam));
 
-      // Create selected service data from booking details for regeneration
-      const regeneratedData: SelectedServiceData = {
-        serviceSlug: bookingDetails.service_type.toLowerCase().replace(/\s+/g, '-'),
-        serviceName: bookingDetails.service_type,
-        selectedServices: bookingDetails.selected_services || [],
-        selectedVehicleType: bookingDetails.vehicle_type || 'sedan',
-      };
+        // Create selected service data from booking details for regeneration
+        const regeneratedData: SelectedServiceData = {
+          serviceSlug: bookingDetails.service_type.toLowerCase().replace(/\s+/g, '-'),
+          serviceName: bookingDetails.service_type,
+          selectedServices: bookingDetails.selected_services || [],
+          selectedVehicleType: bookingDetails.vehicle_type || 'sedan',
+        };
 
-      setSelectedServiceData(regeneratedData);
-      setSelectedVehicle(bookingDetails.vehicle_type || 'sedan');
-    } catch (error) {
-      console.error('Error parsing regeneration data:', error);
+        setSelectedServiceData(regeneratedData);
+        setSelectedVehicle(bookingDetails.vehicle_type || 'sedan');
+      } catch (error) {
+        console.error('Error parsing regeneration data:', error);
+      }
+      return;
     }
-    return;
-  }
 
-  // Check for regular selected data parameter
-  const selectedDataParam = searchParams.get('selectedData');
-  if (selectedDataParam) {
-    try {
-      const parsedData: SelectedServiceData = JSON.parse(decodeURIComponent(selectedDataParam));
-      setSelectedServiceData(parsedData);
-      setSelectedVehicle(parsedData.selectedVehicleType || 'sedan');
-    } catch (error) {
-      console.error('Error parsing selected data:', error);
+    // Check for regular selected data parameter
+    const selectedDataParam = searchParams.get('selectedData');
+    if (selectedDataParam) {
+      try {
+        const parsedData: SelectedServiceData = JSON.parse(decodeURIComponent(selectedDataParam));
+        setSelectedServiceData(parsedData);
+        setSelectedVehicle(parsedData.selectedVehicleType || 'sedan');
+      } catch (error) {
+        console.error('Error parsing selected data:', error);
+      }
     }
-  }
-}, [searchParams]);
+  }, [searchParams]);
 
+  // Rest of the component logic remains the same until the return statement...
   // Function to get service image based on main service category
   const getServiceImage = () => {
     if (!selectedServiceData || !selectedServiceData.serviceImage) {
-      // Show a generic calendar/book icon when no service is selected
       return <FaCalendarAlt className="text-white text-2xl" />;
     }
 
-    // Use the service image from the selected service data with fallback to icon
     return (
       <img
         src={selectedServiceData.serviceImage}
         alt={selectedServiceData.serviceName || 'Service Logo'}
         className="w-full h-full object-cover rounded-full"
         onError={(e) => {
-          // Replace with a fallback icon if image fails to load
           const target = e.target as HTMLImageElement;
-          target.onerror = null; // Prevent infinite loop
+          target.onerror = null;
           target.style.display = 'none';
 
-          // Create and append fallback icon
           const parent = target.parentNode as HTMLElement;
           if (parent) {
             const iconDiv = document.createElement('div');
@@ -127,10 +146,9 @@ export default function BookPage() {
   // Function to get main service category name to display
   const getServiceName = () => {
     if (!selectedServiceData || !selectedServiceData.serviceName) {
-      return 'Select a Service';
+      return t('booking.selectService');
     }
 
-    // Return the main service category name
     return selectedServiceData.serviceName;
   };
 
@@ -138,14 +156,13 @@ export default function BookPage() {
     setSelectedLocation(location);
   };
 
-  // Handle search input changes - using backend geocoding API to avoid CORS issues
+  // Handle search input changes
   const handleSearchChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value;
     setSearchQuery(value);
 
     if (value.length > 2) {
       try {
-        // Use backend geocoding API to avoid CORS issues
         const response = await fetch(
           `http://localhost:8000/api/v1/geocoding/search?q=${encodeURIComponent(value)}&limit=5&countrycodes=SA`
         );
@@ -189,26 +206,50 @@ export default function BookPage() {
       <div className="relative min-h-screen bg-background pt-4">
         {/* Map in background */}
         <div className="absolute inset-0 z-0">
-          <LocationSearchMap
-            onLocationSelect={handleLocationSelect}
-            initialPosition={selectedLocation ? { lat: selectedLocation.lat, lng: selectedLocation.lng } : undefined}
-            selectedPosition={selectedLocation ? { lat: selectedLocation.lat, lng: selectedLocation.lng, address: selectedLocation.address } : undefined}
-          />
+          {trackingBookingId ? (
+            <BookingTrackingMap bookingId={trackingBookingId} />
+          ) : (
+            <LocationSearchMap
+              onLocationSelect={handleLocationSelect}
+              initialPosition={selectedLocation ? { lat: selectedLocation.lat, lng: selectedLocation.lng } : undefined}
+              selectedPosition={selectedLocation ? { lat: selectedLocation.lat, lng: selectedLocation.lng, address: selectedLocation.address } : undefined}
+            />
+          )}
         </div>
 
         {/* Content overlay */}
         <div className="relative z-10 container mx-auto px-4">
-          <h1 className="text-2xl font-bold mb-6 text-black drop-shadow-lg">Book a Service</h1>
+          {trackingBookingId && (
+            <div className="mb-4 p-4 bg-green-50 border border-green-200 rounded-xl flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <svg className="w-5 h-5 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3" />
+                </svg>
+                <span className="text-sm font-medium text-green-700">{t('booking.trackingYourWasher')}</span>
+              </div>
+              <button
+                onClick={() => setTrackingBookingId(null)}
+                className="text-green-600 hover:text-green-700 font-medium text-sm"
+              >
+                {t('common.close')}
+              </button>
+            </div>
+          )}
+
+          <h1 className="text-2xl font-bold mb-6 text-black drop-shadow-lg">
+            {trackingBookingId ? t('booking.trackWasher') : t('booking.bookService')}
+          </h1>
 
           {/* Location Selection - Search bar at top */}
+          {!trackingBookingId && (
           <div className="mb-6">
-            <h2 className="text-lg font-semibold mb-3 text-black drop-shadow-lg">Select Location</h2>
+            <h2 className="text-lg font-semibold mb-3 text-black drop-shadow-lg">{t('booking.selectLocation')}</h2>
             <div className="relative">
               <input
                 type="text"
                 value={searchQuery}
                 onChange={handleSearchChange}
-                placeholder="Search location in Saudi Arabia"
+                placeholder={t('booking.searchLocation')}
                 className="w-full p-3 pl-4 pr-12 rounded-full border border-gray-300 focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
                 onClick={() => searchQuery.length > 2 && setShowSuggestions(true)}
               />
@@ -247,13 +288,15 @@ export default function BookPage() {
             {selectedLocation && (
               <div className="mt-3 p-3 bg-white bg-opacity-90 rounded-lg border border-gray-200">
                 <p className="text-sm text-gray-700">
-                  <span className="font-medium">Selected Location:</span> {selectedLocation.address}
+                  <span className="font-medium">{t('booking.selectedLocation')}:</span> {selectedLocation.address}
                 </p>
               </div>
             )}
           </div>
+          )}
 
           {/* Card with service logo, service name, and time slot button */}
+          {!trackingBookingId && (
           <div className="fixed bottom-20 left-4 right-4 z-40 bg-white rounded-2xl shadow-lg p-6 border border-gray-200">
             <div className="flex flex-col items-center">
               {/* Rounded service logo */}
@@ -265,7 +308,7 @@ export default function BookPage() {
 
               {/* Selected service name */}
               <div className="text-center mb-3">
-                <p className="text-sm text-gray-600">Selected Service</p>
+                <p className="text-sm text-gray-600">{t('booking.selectedService')}</p>
                 <p className="font-semibold text-gray-900 capitalize">{getServiceName()}</p>
               </div>
 
@@ -279,13 +322,12 @@ export default function BookPage() {
                       return;
                     }
                     if (!selectedServiceData) {
-                      // Show a beautiful error message with an arrow pointing to services
                       const errorMessage = document.getElementById('service-selection-error');
                       if (errorMessage) {
                         errorMessage.classList.remove('hidden');
                         setTimeout(() => {
                           errorMessage.classList.add('hidden');
-                        }, 5000); // Hide after 5 seconds
+                        }, 5000);
                       }
                       return;
                     }
@@ -341,15 +383,15 @@ export default function BookPage() {
                       <svg className="w-5 h-5 mr-2 mt-0.5 text-red-500 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
                         <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
                       </svg>
-                      <p className="text-sm font-medium">Please select the services first to select time slots</p>
+                      <p className="text-sm font-medium">{t('booking.pleaseSelectServices')}</p>
                     </div>
-                    {/* Arrow pointing towards the service selection card */}
                     <div className="absolute -bottom-3 left-1/2 transform -translate-x-1/2 rotate-45 bg-red-500 w-4 h-4"></div>
                   </div>
                 </div>
               </div>
             </div>
           </div>
+          )}
         </div>
       </div>
 
@@ -358,7 +400,7 @@ export default function BookPage() {
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl shadow-xl p-6 max-w-md w-full max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center mb-4">
-              <h2 className="text-xl font-bold text-gray-900">Urgent Booking</h2>
+              <h2 className="text-xl font-bold text-gray-900">{t('booking.urgentBooking')}</h2>
               <button
                 onClick={() => {
                   setShowUrgentBookingModal(false);
@@ -435,5 +477,20 @@ export default function BookPage() {
         </div>
       )}
     </LayoutWrapper>
+  );
+}
+
+export default function BookPage() {
+  return (
+    <Suspense fallback={
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
+          <p className="text-gray-600">Loading booking page...</p>
+        </div>
+      </div>
+    }>
+      <BookPageContent />
+    </Suspense>
   );
 }

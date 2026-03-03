@@ -26,11 +26,9 @@ async def get_my_assignments(
     if current_user.role != "WASHER":
         raise HTTPException(status_code=403, detail="Only washers can access this endpoint")
 
-    # Get assignments for this washer
+    # Get assignments for this washer (all statuses)
     assignments = session.exec(
-        select(BookingAssignment)
-        .where(BookingAssignment.washer_id == current_user.id)
-        .where(BookingAssignment.status.in_(['PENDING', 'CONFIRMED', 'IN_PROGRESS', 'ON_THE_WAY', 'TEAM_FORMED']))
+        select(BookingAssignment).where(BookingAssignment.washer_id == current_user.id)
     ).all()
 
     result = []
@@ -46,6 +44,12 @@ async def get_my_assignments(
             .where(ExtensionRequest.washer_id == current_user.id)
             .where(ExtensionRequest.status == ExtensionRequestStatus.PENDING)
         ).first()
+
+        # Format selected services as readable text
+        selected_services_text = None
+        if booking.selected_services and isinstance(booking.selected_services, list):
+            service_names = [service.get('name', 'Unknown') for service in booking.selected_services]
+            selected_services_text = ', '.join(service_names)
 
         # Calculate deadline
         deadline = None
@@ -86,7 +90,22 @@ async def get_my_assignments(
                 "longitude": booking.longitude,
                 "booking_date": booking.booking_date.isoformat() if booking.booking_date else None,
                 "total_amount": booking.total_amount,
-                "team_size": booking.team_size
+                "team_size": booking.team_size,
+                # Include booking status
+                "status": booking.status.value if hasattr(booking.status, 'value') else booking.status,
+                # Include customer information
+                "customer_name": booking.customer.full_name if booking.customer else None,
+                "customer_phone": booking.customer.phone_number if booking.customer else None,
+                # Include service details
+                "selected_services": booking.selected_services,
+                "selected_services_text": selected_services_text,
+                # Include booking time
+                "booking_time": booking.booking_date.strftime('%I:%M %p') if booking.booking_date else None,
+                # Additional fields for completeness
+                "created_at": booking.created_at.isoformat() if booking.created_at else None,
+                "updated_at": booking.updated_at.isoformat() if booking.updated_at else None,
+                "accepted_at": booking.accepted_at.isoformat() if booking.accepted_at else None,
+                "completed_at": booking.completed_at.isoformat() if booking.completed_at else None
             }
         })
 

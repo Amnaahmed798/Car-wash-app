@@ -1,13 +1,16 @@
-export const dynamic = 'force-dynamic';
-
 'use client';
 
-import React, { useState } from 'react';
+export const dynamic = 'force-dynamic';
+
+import React, { useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { verifyEmail as verifyEmailService, requestVerificationCode } from '@/lib/auth-service';
+import { useI18n } from '@/lib/i18n';
 
-const VerifyEmailPage = () => {
+// Content component
+function VerifyEmailContent() {
+  const { t } = useI18n();
   const [verificationCode, setVerificationCode] = useState('');
   const [email, setEmail] = useState('');
   const [userId, setUserId] = useState('');
@@ -31,11 +34,9 @@ const VerifyEmailPage = () => {
     setLoading(true);
 
     try {
-      // Use the service function with the userId from query params
       const result = await verifyEmailService(userId, verificationCode);
       if (result) {
         setSuccess(true);
-        // Redirect to login after a delay
         setTimeout(() => {
           router.push('/login');
         }, 3000);
@@ -65,10 +66,10 @@ const VerifyEmailPage = () => {
       <div className="min-h-screen bg-background flex flex-col justify-center py-12 sm:px-6 lg:px-8">
         <div className="sm:mx-auto sm:w-full sm:max-w-md">
           <h2 className="mt-6 text-center text-3xl font-extrabold text-primary">
-            Email Verified Successfully!
+            {t('verifyEmail.emailVerifiedSuccessfully')}
           </h2>
           <p className="mt-2 text-center text-sm text-gray-600">
-            Your account has been verified. Redirecting to login...
+            {t('verifyEmail.accountVerified')}
           </p>
         </div>
       </div>
@@ -79,10 +80,10 @@ const VerifyEmailPage = () => {
     <div className="min-h-screen bg-background flex flex-col justify-center py-12 sm:px-6 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
         <h2 className="mt-6 text-center text-3xl font-extrabold text-primary">
-          Verify Your Email
+          {t('verifyEmail.title')}
         </h2>
         <p className="mt-2 text-center text-sm text-gray-600">
-          Please enter the verification code sent to your email
+          {t('verifyEmail.description')}
         </p>
       </div>
 
@@ -97,7 +98,7 @@ const VerifyEmailPage = () => {
           <form className="space-y-6" onSubmit={handleSubmit}>
             <div>
               <label htmlFor="email" className="block text-sm font-medium text-primary">
-                Email address
+                {t('profile.email')}
               </label>
               <div className="mt-1">
                 <input
@@ -115,7 +116,7 @@ const VerifyEmailPage = () => {
 
             <div>
               <label htmlFor="verification_code" className="block text-sm font-medium text-primary">
-                Verification Code
+                {t('verifyEmail.verificationCode')}
               </label>
               <div className="mt-1">
                 <input
@@ -126,7 +127,7 @@ const VerifyEmailPage = () => {
                   value={verificationCode}
                   onChange={(e) => setVerificationCode(e.target.value)}
                   className="appearance-none block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-secondary focus:border-secondary sm:text-sm"
-                  placeholder="Enter 6-digit code"
+                  placeholder={t('verifyEmail.enterCode')}
                   maxLength={6}
                 />
               </div>
@@ -138,7 +139,7 @@ const VerifyEmailPage = () => {
                 disabled={loading}
                 className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-secondary hover:bg-yellow-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-secondary disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {loading ? 'Verifying...' : 'Verify Email'}
+                {loading ? t('verifyEmail.verifying') : t('verifyEmail.verifyEmail')}
               </button>
             </div>
           </form>
@@ -146,7 +147,6 @@ const VerifyEmailPage = () => {
           <div className="mt-6 text-center">
             <button
               onClick={async () => {
-                // Resend verification code
                 try {
                   setLoading(true);
                   await requestVerificationCode(email);
@@ -173,19 +173,32 @@ const VerifyEmailPage = () => {
               disabled={loading}
               className="text-sm font-medium text-secondary hover:text-yellow-700 disabled:opacity-50"
             >
-              Resend Verification Code
+              {t('verifyEmail.resendVerificationCode')}
             </button>
           </div>
 
           <div className="mt-6 text-center">
             <Link href="/login" className="text-sm font-medium text-secondary hover:text-yellow-700">
-              Back to Login
+              {t('verifyEmail.backToLogin')}
             </Link>
           </div>
         </div>
       </div>
     </div>
   );
-};
+}
 
-export default VerifyEmailPage;
+export default function VerifyEmailPage() {
+  return (
+    <Suspense fallback={
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
+          <p className="text-gray-600">Loading...</p>
+        </div>
+      </div>
+    }>
+      <VerifyEmailContent />
+    </Suspense>
+  );
+}

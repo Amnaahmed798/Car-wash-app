@@ -1,7 +1,10 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import type { Booking } from '@/types';
+import { useToast } from '@/components/ui/use-toast';
+import { Toaster } from '@/components/ui/toaster';
+import api from '@/lib/api-client';
 
 // Define additional types needed for the dashboard
 interface TeamDetails {
@@ -62,6 +65,8 @@ import { FaCalendar, FaClock, FaMapMarkerAlt, FaUser, FaPhone, FaCar, FaExclamat
 // Import the API functions
 import { WasherService } from '@/services/washerService';
 import { useWasherAuth } from '@/hooks/useWasherAuth';
+import { useBookingWebSocket } from '@/hooks/useBookingWebSocket';
+import { LocationThrottler } from '@/utils/location-throttler';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -84,19 +89,66 @@ const WasherDashboard = () => {
   const [extensionRequests, setExtensionRequests] = useState<any[]>([]);
   const [activeTimers, setActiveTimers] = useState<Record<string, number>>({});
   const router = useRouter();
+  const wsRef = useRef<WebSocket | null>(null);
+  const locationIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const isTrackingActiveRef = useRef<boolean>(false);
+  const locationThrottlerRef = useRef<LocationThrottler | null>(null); // Throttler instance
 
   const { user, isAuthenticated, isLoading } = useWasherAuth();
+  const { toast } = useToast();
+
+  // WebSocket for real-time booking updates with 60s fallback polling
+  const { isConnected: wsConnected, useFallback, triggerRefresh } = useBookingWebSocket({
+    enabled: isAuthenticated,
+    refreshOnConnect: true, // Triggers refresh on WebSocket connect (with 5s dedup)
+    onBookingUpdate: (booking) => {
+      console.log('[Dashboard] Booking updated via WebSocket:', booking.id);
+      // Update the booking in the local state
+      setJoinedBookings(prev => prev.map(b => b.id === booking.id ? { ...b, ...booking } : b));
+    },
+    onBookingCreated: (booking) => {
+      console.log('[Dashboard] New booking created via WebSocket:', booking.id);
+      // Refresh to get the new booking
+      fetchBookings(true);
+    },
+    fallbackPollInterval: 60000, // 60 seconds fallback
+  });
+
+  // Listen for fallback poll events
+  useEffect(() => {
+    const handleFallbackPoll = () => {
+      console.log('[Dashboard] Fallback poll triggered');
+      fetchBookings(true);
+    };
+
+    window.addEventListener('booking-fallback-poll', handleFallbackPoll);
+    return () => window.removeEventListener('booking-fallback-poll', handleFallbackPoll);
+  }, []);
 
   useEffect(() => {
+    console.log('[Dashboard] useEffect isAuthenticated:', isAuthenticated);
     if (isAuthenticated) {
+      console.log('[Dashboard] Authenticated, starting services');
       // Fetch bookings from the API
       fetchBookings();
       // Fetch current availability status
       fetchAvailability();
       // Request location permission when washer logs in
-      // This will show a browser prompt for the washer to enable location
       requestLocationPermission();
+
+      // NOTE: No more 10s polling - WebSocket handles real-time updates
+      // Fallback polling (60s) is handled by useBookingWebSocket hook
+
+      return () => {
+        console.log('[Dashboard] Cleanup: WebSocket cleanup handled by hook');
+      };
     }
+
+    // Cleanup on unmount: stop location tracking
+    return () => {
+      console.log('[Dashboard] Cleanup: stopping location tracking (unmount or logout)');
+      stopLocationTracking();
+    };
   }, [isAuthenticated]);
 
   // Timer interval - updates every second
@@ -107,12 +159,10 @@ const WasherDashboard = () => {
         let hasChanges = false;
 
         joinedBookings.forEach(booking => {
-          if (booking.time_remaining_minutes && booking.time_remaining_minutes > 0) {
-            const current = updated[booking.id] || booking.time_remaining_minutes;
-            if (current > 0) {
-              updated[booking.id] = current - 1;
-              hasChanges = true;
-            }
+          // Check if this booking has an active timer (in seconds)
+          if (updated[booking.id] !== undefined && updated[booking.id] > 0) {
+            updated[booking.id] = updated[booking.id]! - 1;
+            hasChanges = true;
           }
         });
 
@@ -143,7 +193,7 @@ const WasherDashboard = () => {
           setCurrentLocation({ latitude, longitude, accuracy, timestamp: position.timestamp });
           setLocationPermission('granted');
 
-          // Save location to profile
+          // Save location to profile (one-time initial save)
           try {
             await WasherService.updateWasherProfile({
               latitude,
@@ -154,10 +204,21 @@ const WasherDashboard = () => {
             console.error('Error saving location:', error);
           }
         },
-        (error) => {
+        async (error) => {
           console.error('Geolocation error:', error);
           setLocationPermission('denied');
           setLocationError(error.message || 'Location permission denied');
+
+          // Clear location from profile when permission denied
+          try {
+            await WasherService.updateWasherProfile({
+              latitude: null,
+              longitude: null
+            });
+            console.log('Location cleared from profile (permission denied)');
+          } catch (clearError) {
+            console.error('Error clearing location:', clearError);
+          }
         },
         {
           enableHighAccuracy: true,
@@ -168,6 +229,138 @@ const WasherDashboard = () => {
     } catch (error) {
       setLocationPermission('denied');
       setLocationError('Failed to request location');
+    }
+  };
+
+  // Start real-time location updates via WebSocket with throttling
+  const startLocationTracking = () => {
+    console.log('[Location Tracking] Starting location tracking with throttling');
+    const token = localStorage.getItem('access_token');
+    const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
+    const wsUrl = token ? `${apiBaseUrl.replace('http', 'ws')}/ws/washer?token=${token}` : `${apiBaseUrl.replace('http', 'ws')}/ws/washer`;
+
+    const ws = new WebSocket(wsUrl);
+
+    ws.onopen = () => {
+      console.log('[Location Tracking] WebSocket connected');
+      wsRef.current = ws;
+      isTrackingActiveRef.current = true;
+
+      // Initialize throttler (3s min interval, 10m min distance)
+      if (!locationThrottlerRef.current) {
+        locationThrottlerRef.current = new LocationThrottler({
+          minIntervalMs: 3000,      // Send at most once every 3 seconds
+          minDistanceMeters: 10,    // Only send if moved >10 meters
+          onSendUpdate: (location) => {
+            // This callback sends the location via WebSocket
+            if (wsRef.current?.readyState === WebSocket.OPEN) {
+              const message = JSON.stringify({
+                type: 'location_update',
+                latitude: location.latitude,
+                longitude: location.longitude,
+                accuracy: location.accuracy
+              });
+              console.log(`[LocationThrottler] Sending: ${location.latitude.toFixed(4)}, ${location.longitude.toFixed(4)} (accuracy: ${location.accuracy?.toFixed(0) || 'N/A'}m)`);
+              wsRef.current.send(message);
+            } else {
+              console.warn('[LocationThrottler] WebSocket not open, cannot send');
+            }
+          }
+        });
+      }
+
+      // Get location every 1 second (high frequency for accuracy)
+      // Throttler will filter and only send when needed
+      locationIntervalRef.current = setInterval(() => {
+        if (!isTrackingActiveRef.current) {
+          console.log('[Location Tracking] Interval fired but tracking inactive, skipping');
+          return;
+        }
+
+        if (navigator.geolocation) {
+          navigator.geolocation.getCurrentPosition(
+            (position) => {
+              if (!isTrackingActiveRef.current) {
+                console.log('[Location Tracking] Got position but tracking inactive, not processing');
+                return;
+              }
+
+              const location = {
+                latitude: position.coords.latitude,
+                longitude: position.coords.longitude,
+                accuracy: position.coords.accuracy,
+                timestamp: position.timestamp
+              };
+
+              // Pass to throttler - it decides whether to send
+              locationThrottlerRef.current?.processLocation(location);
+            },
+            (error) => {
+              console.error('Error getting location:', error);
+            },
+            {
+              enableHighAccuracy: true,
+              timeout: 5000,
+              maximumAge: 0
+            }
+          );
+        } else {
+          console.error('Geolocation is not supported by this browser');
+        }
+      }, 1000); // Check every 1 second, but throttler controls actual sends
+    };
+
+    ws.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (data.error) {
+          console.error('Location update error:', data.error);
+        }
+      } catch (e) {
+        // Ignore non-JSON messages
+      }
+    };
+
+    ws.onerror = (error) => {
+      console.error('WebSocket error:', error);
+    };
+
+    ws.onclose = () => {
+      console.log('WebSocket disconnected');
+      wsRef.current = null;
+      if (locationIntervalRef.current) {
+        clearInterval(locationIntervalRef.current);
+        locationIntervalRef.current = null;
+      }
+    };
+  };
+
+  const stopLocationTracking = () => {
+    console.log('[Location Tracking] Stopping location tracking (logout or unmount)');
+    isTrackingActiveRef.current = false;
+
+    // Cleanup throttler first (may have pending send)
+    if (locationThrottlerRef.current) {
+      console.log('[Location Tracking] Flushing pending location update');
+      locationThrottlerRef.current.forceSend(); // Send any pending update
+      locationThrottlerRef.current.cleanup();
+      locationThrottlerRef.current = null;
+    }
+
+    if (wsRef.current) {
+      console.log('[Location Tracking] Closing WebSocket connection');
+      wsRef.current.close();
+      wsRef.current = null;
+    } else {
+      console.log('[Location Tracking] WebSocket already closed');
+    }
+
+    if (locationIntervalRef.current) {
+      console.log('[Location Tracking] Clearing location interval');
+      clearInterval(locationIntervalRef.current);
+      locationIntervalRef.current = null;
+    } else {
+      console.log('[Location Tracking] Interval already cleared');
     }
   };
 
@@ -191,12 +384,21 @@ const WasherDashboard = () => {
     }
   };
 
-  const fetchBookings = async () => {
+  const fetchBookings = async (silent = false) => {
     try {
-      setLoading(true);
+      // Guard: if not authenticated, don't fetch
+      const token = localStorage.getItem('access_token');
+      if (!token) {
+        console.log('fetchBookings: No token available, skipping fetch');
+        if (!silent) setLoading(false);
+        return;
+      }
+
+      if (!silent) {
+        setLoading(true);
+      }
 
       // Get assignments with deadline and time tracking from new endpoint
-      const token = localStorage.getItem('access_token');
       const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
       const response = await fetch(
@@ -209,14 +411,43 @@ const WasherDashboard = () => {
         }
       );
 
+      // Handle unauthorized/forbidden - token may be invalid or expired
+      if (response.status === 401 || response.status === 403) {
+        console.log(`fetchBookings: Auth error (${response.status}), clearing auth and stopping`);
+        // Clear localStorage and let useWasherAuth detect the change
+        localStorage.removeItem('access_token');
+        localStorage.removeItem('user');
+        localStorage.removeItem('refresh_token');
+        localStorage.removeItem('token_type');
+        // Dispatch storage event to notify same-tab listeners
+        window.dispatchEvent(
+          new StorageEvent('storage', {
+            key: 'access_token',
+            oldValue: token,
+            newValue: null,
+            url: window.location.href,
+            storageArea: localStorage,
+          })
+        );
+        if (!silent) setLoading(false);
+        return;
+      }
+
       if (response.ok) {
         const data = await response.json();
         const assignments = data.data || [];
 
+        // Debug: Show what we received
+        console.log('Assignments API response:', {
+          total: assignments.length,
+          data: assignments
+        });
+
         // Transform assignments into ExtendedBooking format
         const assignedBookings: ExtendedBooking[] = assignments.map((assignment: any) => ({
           ...assignment.booking,
-          status: assignment.status,
+          // Use the booking's status, not the assignment status
+          status: assignment.booking?.status || assignment.status,
           assigned_at: assignment.assigned_at,
           estimated_duration_minutes: assignment.estimated_duration_minutes,
           extended_minutes: assignment.extended_minutes,
@@ -225,13 +456,19 @@ const WasherDashboard = () => {
           has_pending_extension: assignment.has_pending_extension,
         }));
 
+        // Update state with fetched bookings
         setJoinedBookings(assignedBookings);
 
-        // Set active timers for countdown
+        // Set active timers for countdown (convert minutes to seconds)
+        // Active countdown for: TEAM_FORMED, ON_THE_WAY, IN_PROGRESS
+        // Gray static display for: ASSIGNED, ACCEPTED (no active timer)
         const timers: Record<string, number> = {};
         assignedBookings.forEach((booking) => {
-          if (booking.time_remaining_minutes && booking.time_remaining_minutes > 0) {
-            timers[booking.id] = booking.time_remaining_minutes;
+          if (booking.time_remaining_minutes !== null && booking.time_remaining_minutes >= 0) {
+            const status = booking.status as string;
+            if (status === 'TEAM_FORMED' || status === 'ON_THE_WAY' || status === 'IN_PROGRESS') {
+              timers[booking.id] = booking.time_remaining_minutes * 60; // Convert to seconds
+            }
           }
         });
         setActiveTimers(timers);
@@ -252,30 +489,54 @@ const WasherDashboard = () => {
         }
       } else {
         console.error('Failed to fetch assignments');
-        alert('Failed to fetch assignments. Please try again.');
+        if (!silent) {
+          toast({
+            title: "Error",
+            description: "Failed to fetch assignments. Please try again.",
+            variant: "destructive",
+          });
+        }
       }
     } catch (error) {
       console.error('Error fetching bookings:', error);
-      alert('Failed to fetch bookings. Please try again.');
+      if (!silent) {
+        toast({
+          title: "Error",
+          description: "Failed to fetch bookings. Please try again.",
+          variant: "destructive",
+        });
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   };
 
   const handleLeaveBooking = async (bookingId: string) => {
-    alert('Self-unassignment is disabled. Only admin can unassign jobs from washers.');
+    toast({
+      title: "Info",
+      description: "Self-unassignment is disabled. Only admin can unassign jobs from washers.",
+    });
   };
 
   const handleUpdateStatus = async (bookingId: string, newStatus: string) => {
     try {
       await WasherService.updateBookingStatus(bookingId, newStatus);
       // Success notification
-      const message = newStatus === 'ACCEPTED' ? 'Booking accepted successfully!' : `Booking status updated to ${newStatus}`;
-      alert(message);
+      const message = newStatus === 'CONFIRMED' ? 'Booking accepted successfully!' : `Booking status updated to ${newStatus}`;
+      toast({
+        title: "Success",
+        description: message,
+      });
       fetchBookings(); // Refresh the booking lists
     } catch (error) {
       console.error('Error updating booking status:', error);
-      alert('Failed to update booking status. Please try again.');
+      toast({
+        title: "Error",
+        description: "Failed to update booking status. Please try again.",
+        variant: "destructive",
+      });
     }
   };
 
@@ -290,11 +551,23 @@ const WasherDashboard = () => {
       await WasherService.updateWasherAvailability(availabilityData);
       setAvailability({ isOnline: newAvailability, lastUpdated: new Date().toISOString() });
 
-      // Optionally refresh the profile data from the API
-      fetchBookings(); // Refresh to reflect any changes
+      if (newAvailability) {
+        // Going online - start real-time location tracking
+        startLocationTracking();
+      } else {
+        // Going offline - stop tracking
+        stopLocationTracking();
+      }
+
+      // Refresh bookings to reflect any changes
+      fetchBookings();
     } catch (error) {
       console.error('Error updating availability:', error);
-      alert('Failed to update availability. Please try again.');
+      toast({
+        title: "Error",
+        description: "Failed to update availability. Please try again.",
+        variant: "destructive",
+      });
     }
   };
 
@@ -303,43 +576,33 @@ const WasherDashboard = () => {
 
     try {
       setSubmittingExtension(true);
-      const token = localStorage.getItem('access_token');
-      const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
-      const response = await fetch(
-        `${apiBaseUrl}/washer/extension-request`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': token ? `Bearer ${token}` : '',
-          },
-          body: JSON.stringify({
-            booking_id: selectedBookingForExtension.id,
-            requested_minutes: parseInt(extensionMinutes),
-            reason: extensionReason
-          }),
-        }
-      );
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.detail || 'Failed to submit extension request');
-      }
+      const response = await api.post('/washer/extension-request', {
+        booking_id: selectedBookingForExtension.id,
+        requested_minutes: parseInt(extensionMinutes),
+        reason: extensionReason
+      });
 
       // Reset modal and refresh data
       setShowExtensionModal(false);
       setSelectedBookingForExtension(null);
       setExtensionMinutes('');
       setExtensionReason('');
-      alert('Extension request submitted successfully!');
+      toast({
+        title: "Success",
+        description: "Extension request submitted successfully!",
+      });
 
       // Refresh bookings to show pending status
       fetchBookings();
 
     } catch (err: any) {
       console.error('Error submitting extension:', err);
-      alert(`Failed: ${err.message}`);
+      toast({
+        title: "Error",
+        description: `Failed: ${err.message}`,
+        variant: "destructive",
+      });
     } finally {
       setSubmittingExtension(false);
     }
@@ -362,8 +625,9 @@ const WasherDashboard = () => {
     return null;
   }
 
-  // Only show bookings if location is NOT denied (idle, loading, or granted all show)
-  const filteredBookings = locationPermission === 'denied' ? [] : joinedBookings;
+  // Show all bookings regardless of location permission
+  // Location is only needed for admin to see washer on map, not for viewing assignments
+  const filteredBookings = joinedBookings;
 
   // Main return statement
   return (
@@ -427,9 +691,18 @@ const WasherDashboard = () => {
                 <p className="text-red-600 text-sm mb-4">
                   Your location helps admins find you and assign nearby jobs. Without location enabled, you won't be visible for assignments.
                 </p>
-                <div className="bg-red-100 border border-red-300 rounded p-3 text-sm text-red-700">
+                <div className="bg-red-100 border border-red-300 rounded p-3 text-sm text-red-700 mb-4">
                   <strong>Browser Prompt:</strong> When you clicked "Enable Location", your browser showed a permission request. Please click "Allow" or "Share" to enable location sharing.
                 </div>
+                <Button
+                  onClick={requestLocationPermission}
+                  className="bg-red-600 hover:bg-red-700 text-white font-medium px-4 py-2"
+                >
+                  🔄 Retry / Enable Location
+                </Button>
+                <p className="text-xs text-red-600 mt-2">
+                  After enabling location in your browser settings, click the button above to retry.
+                </p>
               </div>
             </div>
           </div>
@@ -600,7 +873,7 @@ const WasherDashboard = () => {
                                 </button>
                               )}
 
-                              {booking.status === 'TEAM_FORMED' && (
+                              {(booking.status === 'ACCEPTED' || booking.status === 'TEAM_FORMED') && (
                                 <button
                                   onClick={() => handleUpdateStatus(booking.id, 'ON_THE_WAY')}
                                   className="w-full inline-flex justify-center items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
@@ -632,6 +905,7 @@ const WasherDashboard = () => {
 
                         {/* Time Tracking Section */}
                         {(booking.status === 'ASSIGNED' ||
+                         booking.status === 'ACCEPTED' ||
                          booking.status === 'TEAM_FORMED' ||
                          booking.status === 'ON_THE_WAY' ||
                          booking.status === 'IN_PROGRESS') && (
@@ -639,14 +913,27 @@ const WasherDashboard = () => {
                             <h5 className="text-sm font-medium text-gray-900 mb-2">⏱️ Service Time Remaining</h5>
                             <div className="flex items-center justify-between">
                               <div className={`text-lg font-bold ${
-                                activeTimers[booking.id] !== undefined && activeTimers[booking.id] <= 10
+                                booking.status === 'ASSIGNED' || booking.status === 'ACCEPTED' || booking.status === 'TEAM_FORMED'
+                                  ? 'text-gray-400' // Gray for ASSIGNED/ACCEPTED/TEAM_FORMED (not started)
+                                  : activeTimers[booking.id] !== undefined && activeTimers[booking.id] <= 600
                                   ? 'text-red-600 animate-pulse'
-                                  : activeTimers[booking.id] !== undefined && activeTimers[booking.id] <= 30
+                                  : activeTimers[booking.id] !== undefined && activeTimers[booking.id] <= 1800
                                   ? 'text-orange-600'
                                   : 'text-green-600'
                               }`}>
-                                {activeTimers[booking.id] !== undefined && activeTimers[booking.id] > 0
-                                  ? `${Math.floor(activeTimers[booking.id] / 60)}h ${activeTimers[booking.id] % 60}m`
+                                {booking.status === 'ASSIGNED' || booking.status === 'ACCEPTED' || booking.status === 'TEAM_FORMED'
+                                  ? // For ASSIGNED/CONFIRMED/TEAM_FORMED, show total estimated duration without countdown
+                                    booking.estimated_duration_minutes
+                                      ? `${Math.floor(booking.estimated_duration_minutes / 60)}h ${booking.estimated_duration_minutes % 60}m (total)`
+                                      : 'No duration set'
+                                  : activeTimers[booking.id] !== undefined && activeTimers[booking.id] > 0
+                                  ? (() => {
+                                      const totalSeconds = activeTimers[booking.id] || 0;
+                                      const hours = Math.floor(totalSeconds / 3600);
+                                      const minutes = Math.floor((totalSeconds % 3600) / 60);
+                                      const seconds = totalSeconds % 60;
+                                      return `${hours}h ${minutes}m ${seconds}s`;
+                                    })()
                                   : activeTimers[booking.id] === 0
                                   ? '⏰ TIME EXCEEDED'
                                   : 'No deadline set'
@@ -801,6 +1088,7 @@ const WasherDashboard = () => {
           )}
         </DialogContent>
       </Dialog>
+      <Toaster />
     </>
     );
   };

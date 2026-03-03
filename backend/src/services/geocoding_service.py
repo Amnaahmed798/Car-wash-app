@@ -48,8 +48,8 @@ class GeocodingService:
                 "format": "json",
                 "q": cleaned_address,
                 "countrycodes": countrycode,
-                "bounded": "1",
-                "viewbox": self.SAUDI_ARABIA_BBOX,
+                # "bounded": "1",  # Disabled - too restrictive for Saudi addresses
+                # "viewbox": self.SAUDI_ARABIA_BBOX,
                 "limit": 1,
             }
 
@@ -95,7 +95,7 @@ class GeocodingService:
     def _clean_address(self, address: str) -> str:
         """
         Clean and normalize address before geocoding.
-        Removes duplicate commas, extra spaces, and normalizes formatting.
+        Simplifies verbose Arabic addresses to essential: street + city.
         """
         import re
 
@@ -109,10 +109,42 @@ class GeocodingService:
         # Remove leading/trailing commas and spaces
         address = address.strip(' ,')
 
-        # Remove "Saudi Arabia" if already present (Nominatim adds country bias)
-        # But keep it if it's the only location info
+        # Remove leading single letter (like "A, " or "B, ")
+        address = re.sub(r'^[A-Za-z]\s*,\s*', '', address)
+
+        # Split into components
+        parts = [p.strip() for p in address.split(',') if p.strip()]
+
+        if not parts:
+            return address
+
+        # Arabic administrative level keywords to skip
+        admin_keywords = ['محافظة', 'منطقة', 'region', 'governorate', 'validation', 'admin']
+
+        # Keep the first part (street) always
+        essential = [parts[0]]
+
+        # Find the city part (look for parts that are likely city names, skip admin levels)
+        for p in parts[1:]:
+            p_lower = p.lower()
+            # Skip if contains admin keywords or is just digits (postal code)
+            if any(keyword in p_lower for keyword in admin_keywords):
+                continue
+            if re.match(r'^\d+$', p):
+                continue
+            # This is likely the city or neighborhood - add it as second part
+            essential.append(p)
+            break  # Only add one more part
+
+        # Join essential parts
+        address = ', '.join(essential)
+
+        # Add Saudi Arabia if not present
         if 'saudi arabia' not in address.lower():
             address = f"{address}, Saudi Arabia"
+
+        # Clean once more
+        address = re.sub(r'\s+', ' ', address).strip(' ,')
 
         return address
 

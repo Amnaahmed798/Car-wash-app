@@ -5,6 +5,7 @@ import { useFeedback } from '../../context/feedback-context';
 import { Testimonial } from '../../../lib/types';
 import { testimonials as defaultTestimonials } from '../../../lib/data';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useI18n } from '@/lib/i18n';
 
 interface TestimonialsProps {
   testimonials?: Testimonial[];
@@ -16,6 +17,7 @@ export function Testimonials({ testimonials: propTestimonials }: TestimonialsPro
   const [currentIndex, setCurrentIndex] = useState(0);
   const [startX, setStartX] = useState(0);
   const [endX, setEndX] = useState(0);
+  const { t, locale } = useI18n();
 
   useEffect(() => {
     // Combine prop testimonials (if any), context testimonials, and default testimonials
@@ -69,7 +71,7 @@ export function Testimonials({ testimonials: propTestimonials }: TestimonialsPro
 
   return (
     <div className="px-4 py-8 bg-gradient-to-br from-primary/10 to-secondary/10 rounded-2xl border-2 border-primary/20 shadow-lg">
-      <h2 className="text-2xl font-bold mb-6 text-gray-900">What Our Customers Say</h2>
+      <h2 className="text-2xl font-bold mb-6 text-gray-900">{t('home.testimonialsTitle')}</h2>
 
       <div
         className="relative overflow-hidden"
@@ -90,7 +92,7 @@ export function Testimonials({ testimonials: propTestimonials }: TestimonialsPro
                 {currentTestimonial.avatar ? (
                   <img
                     src={currentTestimonial.avatar}
-                    alt={currentTestimonial.name}
+                    alt={locale === 'ar' ? currentTestimonial.nameAr || currentTestimonial.name : currentTestimonial.name}
                     className="w-full h-full object-cover"
                     onError={(e) => {
                       // Hide the image on error and show the fallback with CSS
@@ -99,19 +101,22 @@ export function Testimonials({ testimonials: propTestimonials }: TestimonialsPro
                       if (parent) {
                         const fallback = document.createElement('div');
                         fallback.className = 'w-full h-full bg-gradient-to-br from-primary/50 to-secondary/50 flex items-center justify-center text-white font-bold text-lg';
-                        fallback.textContent = currentTestimonial.name.charAt(0);
+                        const displayName = locale === 'ar' ? (currentTestimonial.nameAr || currentTestimonial.name) : currentTestimonial.name;
+                        fallback.textContent = displayName.charAt(0);
                         parent.appendChild(fallback);
                       }
                     }}
                   />
                 ) : (
                   <div className="w-full h-full bg-gradient-to-br from-primary/50 to-secondary/50 flex items-center justify-center text-white font-bold text-lg">
-                    {currentTestimonial.name.charAt(0)}
+                    {(locale === 'ar' ? (currentTestimonial.nameAr || currentTestimonial.name) : currentTestimonial.name).charAt(0)}
                   </div>
                 )}
               </div>
               <div>
-                <h3 className="font-bold text-base text-gray-900">{currentTestimonial.name}</h3>
+                <h3 className="font-bold text-base text-gray-900">
+                  {locale === 'ar' ? (currentTestimonial.nameAr || currentTestimonial.name) : currentTestimonial.name}
+                </h3>
                 <div className="flex items-center gap-1">
                   <div className="text-yellow-500 text-base tracking-tight">
                     {'★'.repeat(currentTestimonial.rating)}
@@ -121,7 +126,7 @@ export function Testimonials({ testimonials: propTestimonials }: TestimonialsPro
               </div>
             </div>
 
-            <p className="text-gray-700 text-base mb-3 leading-relaxed italic">"{currentTestimonial.comment}"</p>
+            <p className="text-gray-700 text-base mb-3 leading-relaxed italic">"{locale === 'ar' ? (currentTestimonial.commentAr || currentTestimonial.comment) : currentTestimonial.comment}"</p>
 
             <p className="text-sm text-gray-500">{currentTestimonial.date}</p>
 
@@ -151,7 +156,7 @@ export function Testimonials({ testimonials: propTestimonials }: TestimonialsPro
             onClick={prevTestimonial}
             className="px-4 py-2 rounded-full bg-primary text-white hover:bg-primary/80 shadow-md hover:shadow-lg transition-all duration-200 font-semibold"
           >
-            ← Prev
+            ← {t('home.testimonialsPrev')}
           </button>
 
           <div className="flex space-x-2">
@@ -162,7 +167,7 @@ export function Testimonials({ testimonials: propTestimonials }: TestimonialsPro
                 className={`rounded-full transition-all duration-200 ${
                   index === currentIndex ? 'bg-secondary w-3 h-3 shadow-md' : 'bg-primary/30 w-2 h-2 hover:bg-primary/50'
                 }`}
-                aria-label={`Go to testimonial ${index + 1}`}
+                aria-label={t('home.testimonialsGoTo', { num: index + 1 })}
               />
             ))}
           </div>
@@ -171,7 +176,7 @@ export function Testimonials({ testimonials: propTestimonials }: TestimonialsPro
             onClick={nextTestimonial}
             className="px-4 py-2 rounded-full bg-primary text-white hover:bg-primary/80 shadow-md hover:shadow-lg transition-all duration-200 font-semibold"
           >
-            Next →
+            {t('home.testimonialsNext')} →
           </button>
         </div>
       </div>

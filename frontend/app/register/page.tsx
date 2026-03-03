@@ -4,8 +4,10 @@ import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { registerUser } from '@/lib/auth-service';
+import { useI18n } from '@/lib/i18n';
 
 const RegisterPage = () => {
+  const { t } = useI18n();
   const [formData, setFormData] = useState({
     full_name: '',
     email: '',
@@ -33,13 +35,13 @@ const RegisterPage = () => {
 
     // Validate passwords match
     if (formData.password !== formData.confirm_password) {
-      setError('Passwords do not match');
+      setError(t('auth.register.passwordMismatch'));
       return;
     }
 
     // Validate terms acceptance
     if (!formData.accept_terms) {
-      setError('You must accept the terms and conditions');
+      setError(t('auth.register.mustAcceptTerms'));
       return;
     }
 
@@ -86,12 +88,12 @@ const RegisterPage = () => {
     <div className="min-h-screen bg-background flex flex-col justify-center py-12 sm:px-6 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
         <h2 className="mt-6 text-center text-3xl font-extrabold text-primary">
-          Create a new account
+          {t('auth.register.title')}
         </h2>
         <p className="mt-2 text-center text-sm text-gray-600">
-          Or{' '}
+          {t('auth.register.hasAccount')}{' '}
           <Link href="/login" className="font-medium text-secondary hover:text-yellow-500">
-            sign in to your existing account
+            {t('auth.register.loginHere')}
           </Link>
         </p>
       </div>
@@ -107,7 +109,7 @@ const RegisterPage = () => {
           <form className="space-y-6" onSubmit={handleSubmit}>
             <div>
               <label htmlFor="full_name" className="block text-sm font-medium text-primary">
-                Full Name
+                {t('auth.register.fullName')}
               </label>
               <div className="mt-1">
                 <input
@@ -124,7 +126,7 @@ const RegisterPage = () => {
 
             <div>
               <label htmlFor="email" className="block text-sm font-medium text-primary">
-                Email address
+                {t('auth.login.email')}
               </label>
               <div className="mt-1">
                 <input
@@ -142,7 +144,7 @@ const RegisterPage = () => {
 
             <div>
               <label htmlFor="phone_number" className="block text-sm font-medium text-primary">
-                Phone Number (Optional)
+                {t('auth.register.phone')} ({t('common.optional')})
               </label>
               <div className="mt-1">
                 <input
@@ -159,13 +161,13 @@ const RegisterPage = () => {
 
             <div>
               <p className="text-sm text-primary bg-blue-50 p-3 rounded">
-                <strong>Note:</strong> This registration is for customers only. Washer accounts must be created by an administrator. If you are a washer, please contact the admin.
+                {t('auth.register.adminNote')}
               </p>
             </div>
 
             <div>
               <label htmlFor="password" className="block text-sm font-medium text-primary">
-                Password
+                {t('auth.login.password')}
               </label>
               <div className="mt-1">
                 <input
@@ -183,7 +185,7 @@ const RegisterPage = () => {
 
             <div>
               <label htmlFor="confirm_password" className="block text-sm font-medium text-primary">
-                Confirm Password
+                {t('common.confirmPassword')}
               </label>
               <div className="mt-1">
                 <input
@@ -213,13 +215,13 @@ const RegisterPage = () => {
               </div>
               <div className="ml-3 text-sm">
                 <label htmlFor="accept_terms" className="font-medium text-primary">
-                  I agree to the{' '}
+                  {t('auth.register.agreeTerms')}{' '}
                   <a href="#" className="text-secondary hover:text-yellow-500">
-                    Terms and Conditions
+                    {t('auth.register.termsLink')}
                   </a>{' '}
-                  and{' '}
+                  {t('auth.register.and')}{' '}
                   <a href="#" className="text-secondary hover:text-yellow-500">
-                    Privacy Policy
+                    {t('auth.register.privacyLink')}
                   </a>
                 </label>
               </div>
@@ -231,7 +233,7 @@ const RegisterPage = () => {
                 disabled={loading}
                 className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-secondary hover:bg-yellow-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-secondary disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {loading ? 'Creating account...' : 'Create account'}
+                {loading ? t('auth.register.registering') : t('auth.register.registerButton')}
               </button>
             </div>
           </form>
@@ -242,7 +244,7 @@ const RegisterPage = () => {
                 <div className="w-full border-t border-gray-300" />
               </div>
               <div className="relative flex justify-center text-sm">
-                <span className="px-2 bg-white text-primary">Or sign up with</span>
+                <span className="px-2 bg-white text-primary">{t('auth.register.orSignUp')}</span>
               </div>
             </div>
 

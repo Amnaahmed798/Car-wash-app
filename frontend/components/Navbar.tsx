@@ -4,18 +4,20 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
-import { getCurrentUser, isAuthenticated, logout, isAuthenticatedAsync } from '@/lib/auth-service';
+import { useI18n } from '@/lib/i18n';
+import { getCurrentUser, isAuthenticated } from '@/lib/auth-service';
 
 const Navbar = () => {
+  const { t } = useI18n();
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [user, setUser] = useState<any>(null);
   const [loading, setLoading] = useState(true); // Add loading state
   const pathname = usePathname();
 
   useEffect(() => {
-    const checkAuthStatus = async () => {
-      // Use the async version to validate the token with the backend
-      const authenticated = await isAuthenticatedAsync();
+    const checkAuthStatus = () => {
+      // Use synchronous check from localStorage - no API calls
+      const authenticated = isAuthenticated();
       setIsLoggedIn(authenticated);
 
       if (authenticated) {
@@ -88,13 +90,13 @@ const isAuthPage = currentPath ? currentPath.startsWith('/login') || currentPath
                   href="/login"
                   className="text-sm font-semibold text-gray-700 hover:text-primary transition-colors duration-200"
                 >
-                  Sign in
+                  {t('common.navLogin')}
                 </Link>
                 <Link
                   href="/register"
                   className="px-4 py-2 text-sm font-bold text-white bg-gradient-to-r from-yellow-500 to-yellow-600 rounded-full hover:from-yellow-600 hover:to-yellow-700 shadow-md hover:shadow-lg transition-all duration-200"
                 >
-                  Sign up
+                  {t('common.navRegister')}
                 </Link>
               </div>
             ) : !isAuthPage && isLoggedIn ? (
@@ -104,7 +106,7 @@ const isAuthPage = currentPath ? currentPath.startsWith('/login') || currentPath
                     href="/admin/dashboard"
                     className="text-sm font-semibold text-gray-700 hover:text-primary transition-colors duration-200 px-3 py-2 rounded-lg hover:bg-gray-100"
                   >
-                    Admin
+                    {t('common.navAdmin')}
                   </Link>
                 )}
                 {user?.role === 'WASHER' && (
@@ -112,17 +114,17 @@ const isAuthPage = currentPath ? currentPath.startsWith('/login') || currentPath
                     href="/washer/dashboard"
                     className="text-sm font-semibold text-gray-700 hover:text-primary transition-colors duration-200 px-3 py-2 rounded-lg hover:bg-gray-100"
                   >
-                    Washer Dashboard
+                    {t('common.navWasherDashboard')}
                   </Link>
                 )}
                 <div className="text-sm font-medium text-gray-700 bg-gray-100 px-4 py-2 rounded-lg">
-                  Welcome, {user?.full_name || user?.email}
+                  {t('common.welcome')}, {user?.full_name || user?.email}
                 </div>
                 <button
                   onClick={handleLogout}
                   className="ml-4 px-4 py-2 text-sm font-bold text-white bg-gradient-to-r from-red-500 to-red-600 rounded-full hover:from-red-600 hover:to-red-700 shadow-md hover:shadow-lg transition-all duration-200"
                 >
-                  Logout
+                  {t('common.navLogout')}
                 </button>
               </div>
             ) : !isAuthPage ? (
@@ -131,13 +133,13 @@ const isAuthPage = currentPath ? currentPath.startsWith('/login') || currentPath
                   href="/login"
                   className="text-sm font-semibold text-gray-700 hover:text-primary transition-colors duration-200"
                 >
-                  Sign in
+                  {t('common.navLogin')}
                 </Link>
                 <Link
                   href="/register"
                   className="px-4 py-2 text-sm font-bold text-white bg-gradient-to-r from-yellow-500 to-yellow-600 rounded-full hover:from-yellow-600 hover:to-yellow-700 shadow-md hover:shadow-lg transition-all duration-200"
                 >
-                  Sign up
+                  {t('common.navRegister')}
                 </Link>
               </div>
             ) : null}

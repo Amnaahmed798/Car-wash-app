@@ -1,9 +1,18 @@
 'use client';
 
+export const dynamic = 'force-dynamic';
+
 import { useState, useEffect } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import LayoutWrapper from '../../components/layout/layout-wrapper';
 import { useFeedback } from '../../context/feedback-context';
+import dynamicImport from 'next/dynamic';
+import { useI18n } from '@/lib/i18n';
+
+const BookingTrackingMap = dynamicImport(
+  () => import('@/components/admin/BookingTrackingMap'),
+  { ssr: false, loading: () => <div className="h-96 bg-gray-100 animate-pulse rounded-lg"></div> }
+);
 
 interface BookingDetail {
   id: string;
@@ -39,6 +48,7 @@ interface WasherInfo {
 }
 
 export default function BookingDetailPage() {
+  const { t } = useI18n();
   const params = useParams();
   const bookingId = params.id as string;
   const [booking, setBooking] = useState<BookingDetail | null>(null);
@@ -46,6 +56,8 @@ export default function BookingDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [timeLeft, setTimeLeft] = useState<{ days: number; hours: number; minutes: number; seconds: number } | null>(null);
   const [hasAcknowledgedReminder, setHasAcknowledgedReminder] = useState(false);
+  const [showTrackingMap, setShowTrackingMap] = useState(false);
+  const [hasOnTheWayWasher, setHasOnTheWayWasher] = useState(false);
   const { showFeedbackForm } = useFeedback();
 
   useEffect(() => {
@@ -70,6 +82,15 @@ export default function BookingDetailPage() {
 
         const result = await response.json();
         setBooking(result.data);
+
+        // Check if there are any washers with ON_THE_WAY or ACCEPTED status
+        if (result.data?.assigned_washers?.length > 0) {
+          const hasActiveWasher = result.data.assigned_washers.some((w: any) =>
+            w.status === 'ON_THE_WAY' || w.status === 'ACCEPTED' ||
+            result.data.status === 'IN_PROGRESS' || result.data.status === 'CONFIRMED'
+          );
+          setHasOnTheWayWasher(hasActiveWasher);
+        }
       } catch (err) {
         console.error('Error fetching booking:', err);
         setError('Failed to load booking details. Please try again later.');
@@ -79,6 +100,9 @@ export default function BookingDetailPage() {
     };
 
     fetchBooking();
+    // Refresh booking every 10 seconds to update washer status
+    const interval = setInterval(fetchBooking, 10000);
+    return () => clearInterval(interval);
   }, [bookingId]);
 
   // Calculate time left until booking
@@ -407,56 +431,89 @@ export default function BookingDetailPage() {
             <div className="mb-6">
               <h3 className="font-semibold text-gray-900 mb-4">Your Washers</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {booking.assigned_washers.map((washer: any) => (
-                  <div
-                    key={washer.id}
-                    className="bg-white border border-gray-200 rounded-xl p-4 shadow-sm hover:shadow-md transition-shadow"
-                  >
-                    <div className="flex items-center gap-3 mb-3">
-                      <div className="flex-shrink-0">
-                        {washer.profile_picture ? (
-                          <img
-                            src={washer.profile_picture}
-                            alt={washer.full_name}
-                            className="w-12 h-12 rounded-full object-cover border-2 border-gray-100"
-                          />
+                {booking.assigned_washers.map((washer: any) => {
+                  const washerStatus = washer.status || 'ASSIGNED';
+                  const isOnTheWay = washerStatus === 'ON_THE_WAY';
+                  const isAccepted = washerStatus === 'ACCEPTED';
+
+                  return (
+                    <div
+                      key={washer.id}
+                      className="bg-white border border-gray-200 rounded-xl p-4 shadow-sm hover:shadow-md transition-shadow"
+                    >
+                      <div className="flex items-center gap-3 mb-3">
+                        <div className="flex-shrink-0">
+                          {washer.profile_picture ? (
+                            <img
+                              src={washer.profile_picture}
+                              alt={washer.full_name}
+                              className="w-12 h-12 rounded-full object-cover border-2 border-gray-100"
+                            />
+                          ) : (
+                            <div className="w-12 h-12 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white font-bold text-lg">
+                              {washer.full_name.charAt(0).toUpperCase()}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="font-semibold text-gray-900 truncate">{washer.full_name}</p>
+                          <p className="text-xs text-gray-500 truncate">#{washer.id.slice(0, 8)}</p>
+                        </div>
+                        <div className="flex-shrink-0">
+                          {isOnTheWay ? (
+                            <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-green-100 text-green-700 animate-pulse">
+                              🚗 On the way
+                            </span>
+                          ) : isAccepted ? (
+                            <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-yellow-100 text-yellow-700">
+                              ⏳ Accepting
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-700">
+                              Assigned
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {washer.phone_number && (
+                        <div className="flex items-center gap-2 text-sm text-gray-600 bg-gray-50 rounded-lg px-3 py-2">
+                          <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
+                          </svg>
+                          <span className="truncate">{washer.phone_number}</span>
+                        </div>
+                      )}
+
+                      <div className="mt-3 pt-3 border-t border-gray-100">
+                        {isOnTheWay ? (
+                          <button
+                            onClick={() => router.push(`/book?trackingBookingId=${booking.id}`)}
+                            className="w-full bg-green-500 text-white py-2 px-3 rounded-lg font-medium text-sm hover:bg-green-600 transition-colors flex items-center justify-center gap-2"
+                          >
+                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3" />
+                            </svg>
+                            Track Washer
+                          </button>
                         ) : (
-                          <div className="w-12 h-12 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white font-bold text-lg">
-                            {washer.full_name.charAt(0).toUpperCase()}
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-gray-500">Status</span>
+                            <span className="font-medium text-blue-600">
+                              {isAccepted ? 'Accepting your booking' : 'Ready to serve'}
+                            </span>
                           </div>
                         )}
                       </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="font-semibold text-gray-900 truncate">{washer.full_name}</p>
-                        <p className="text-xs text-gray-500 truncate">#{washer.id.slice(0, 8)}</p>
-                      </div>
-                      <div className="flex-shrink-0">
-                        <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-green-100 text-green-700">
-                          Assigned
-                        </span>
-                      </div>
                     </div>
-
-                    {washer.phone_number && (
-                      <div className="flex items-center gap-2 text-sm text-gray-600 bg-gray-50 rounded-lg px-3 py-2">
-                        <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
-                        </svg>
-                        <span className="truncate">{washer.phone_number}</span>
-                      </div>
-                    )}
-
-                    <div className="mt-3 pt-3 border-t border-gray-100">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-gray-500">Status</span>
-                        <span className="font-medium text-blue-600">Ready to serve</span>
-                      </div>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
+
+          {/* Live Tracking Map removed - not needed for customers */}
+
           <div className="flex flex-col sm:flex-row gap-3">
             {booking.status === 'COMPLETED' && (
               <button

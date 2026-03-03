@@ -1,5 +1,7 @@
 'use client';
 
+export const dynamic = 'force-dynamic';
+
 import { useState, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -21,6 +23,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { getBookings, updateBookingStatus, assignBookingToWasher, getWasherDetails } from '@/lib/api';
+import { useBookingWebSocket } from '@/hooks/useBookingWebSocket';
 import { Booking } from '@/types';
 import AssignWasherModal from '@/components/admin/AssignWasherModal';
 import BookingTrackingMap from '@/components/admin/BookingTrackingMap';
@@ -37,14 +40,72 @@ export default function BookingsManagement() {
   const [selectedWasherDetails, setSelectedWasherDetails] = useState<any>(null);
   const [showWasherDetailsModal, setShowWasherDetailsModal] = useState(false);
   const [assigningBookingId, setAssigningBookingId] = useState<string | null>(null);
+  const [activeTimers, setActiveTimers] = useState<Record<string, number>>({});
+
+  // WebSocket for real-time booking updates with 60s fallback polling
+  const { isConnected: wsConnected, useFallback, triggerRefresh } = useBookingWebSocket({
+    enabled: true,
+    refreshOnConnect: true, // Triggers refresh on WebSocket connect (with 5s dedup)
+    onBookingUpdate: (booking) => {
+      console.log('[Admin] Booking updated via WebSocket:', booking.id);
+      setBookings(prev => prev.map(b => b.id === booking.id ? { ...b, ...booking } : b));
+    },
+    onBookingCreated: (booking) => {
+      console.log('[Admin] New booking created via WebSocket:', booking.id);
+      fetchBookings(true);
+    },
+    fallbackPollInterval: 60000, // 60 seconds fallback
+  });
+
+  // Listen for fallback poll events
+  useEffect(() => {
+    const handleFallbackPoll = () => {
+      console.log('[Admin] Fallback poll triggered');
+      fetchBookings(true);
+    };
+
+    window.addEventListener('booking-fallback-poll', handleFallbackPoll);
+    return () => window.removeEventListener('booking-fallback-poll', handleFallbackPoll);
+  }, []);
 
   useEffect(() => {
     fetchBookings();
+
+    // NOTE: No more 10s polling - WebSocket handles real-time updates
+    // Fallback polling (60s) is handled by useBookingWebSocket hook
+
+    return () => {
+      console.log('[Admin] Cleanup: WebSocket cleanup handled by hook');
+    };
   }, [statusFilter]);
 
-  const fetchBookings = async () => {
-    try {
+  // Timer interval - updates every second
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setActiveTimers(prev => {
+        const updated = { ...prev };
+        let hasChanges = false;
+
+        bookings.forEach(booking => {
+          // Check if this booking has an active timer (in seconds)
+          if (updated[booking.id] !== undefined && updated[booking.id] > 0) {
+            updated[booking.id] = updated[booking.id]! - 1;
+            hasChanges = true;
+          }
+        });
+
+        return hasChanges ? updated : prev;
+      });
+    }, 1000); // Update every second
+
+    return () => clearInterval(interval);
+  }, [bookings]);
+
+  const fetchBookings = async (silent = false) => {
+    if (!silent) {
       setLoading(true);
+    }
+    try {
       const response = await getBookings();
       let allBookings = response.data;
 
@@ -54,9 +115,30 @@ export default function BookingsManagement() {
       }
 
       setBookings(allBookings);
+
+      // Initialize timers for bookings that are in progress
+      const newTimers: Record<string, number> = {};
+      allBookings.forEach((booking: any) => {
+        if (booking.status === 'TEAM_FORMED' || booking.status === 'ON_THE_WAY' || booking.status === 'IN_PROGRESS' || booking.status === 'START_SERVICE') {
+          // Calculate remaining time in seconds based on started_at (when washer clicked "On the Way") + estimated_duration_minutes
+          // If started_at is not available, fall back to assigned_at
+          if (booking.estimated_duration_minutes) {
+            const now = new Date().getTime();
+            const timerStartTime = new Date(booking.started_at || booking.assigned_at).getTime();
+            const durationMs = booking.estimated_duration_minutes * 60 * 1000;
+            const deadlineMs = timerStartTime + durationMs;
+            const remainingMs = Math.max(0, deadlineMs - now);
+            newTimers[booking.id] = Math.ceil(remainingMs / 1000); // Convert to seconds
+          } else if (booking.time_remaining_minutes !== null && booking.time_remaining_minutes !== undefined) {
+            newTimers[booking.id] = booking.time_remaining_minutes * 60; // Convert minutes to seconds
+          }
+        }
+      });
+      setActiveTimers(newTimers);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch bookings');
-    } finally {
+    }
+    if (!silent) {
       setLoading(false);
     }
   };
@@ -160,6 +242,7 @@ export default function BookingsManagement() {
                 <TableHead>Type</TableHead>
                 <TableHead>Date</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead>Time Remaining</TableHead>
                     <TableHead>Acceptance</TableHead>
                 <TableHead>Team Size</TableHead>
                 <TableHead>Amount</TableHead>
@@ -195,6 +278,50 @@ export default function BookingsManagement() {
                       }`}>
                         {booking.status}
                       </span>
+                    </TableCell>
+                    <TableCell>
+                      {/* Timer Display */}
+                      {(() => {
+                        const status = booking.status;
+                        const duration = booking.estimated_duration_minutes;
+                        const activeTimer = activeTimers[booking.id];
+
+                        // ASSIGNED or ACCEPTED: show total duration in gray
+                        if (status === 'ASSIGNED' || status === 'ACCEPTED') {
+                          return (
+                            <div className="text-sm">
+                              {duration
+                                ? <span className="text-gray-500">{Math.floor(duration / 60)}h {duration % 60}m <small className="text-xs">(total)</small></span>
+                                : <span className="text-gray-500">-</span>
+                              }
+                            </div>
+                          );
+                        }
+
+                        // TEAM_FORMED, ON_THE_WAY, IN_PROGRESS: show live countdown
+                        if (status === 'TEAM_FORMED' || status === 'ON_THE_WAY' || status === 'IN_PROGRESS' || status === 'START_SERVICE') {
+                          if (activeTimer !== undefined && activeTimer > 0) {
+                            const hours = Math.floor(activeTimer / 3600);
+                            const minutes = Math.floor((activeTimer % 3600) / 60);
+                            const seconds = activeTimer % 60;
+                            // Color code based on remaining time
+                            const colorClass = activeTimer <= 600
+                              ? 'text-red-600 font-bold animate-pulse'
+                              : activeTimer <= 1800
+                              ? 'text-orange-600'
+                              : 'text-green-600';
+                            return (
+                              <div className={`text-sm ${colorClass}`}>
+                                {hours}h {minutes}m {seconds}s
+                              </div>
+                            );
+                          } else if (activeTimer === 0) {
+                            return <span className="text-red-600 font-bold text-sm">⏰ TIME EXCEEDED</span>;
+                          }
+                        }
+
+                        return <span className="text-gray-500 text-sm">-</span>;
+                      })()}
                     </TableCell>
                     <TableCell>
                       <Badge variant="secondary">{requiredTeamSize} washer{requiredTeamSize !== 1 ? 's' : ''}</Badge>
@@ -354,7 +481,16 @@ export default function BookingsManagement() {
                       </div>
                       <div className="flex justify-between">
                         <span className="text-gray-600">Time:</span>
-                        <span className="font-medium">{selectedBooking.booking_time || 'N/A'}</span>
+                        <span className="font-medium">
+                          {selectedBooking.booking_time
+                            ? (() => {
+                                const [hours, minutes] = selectedBooking.booking_time.split(':').map(Number);
+                                const ampm = hours >= 12 ? 'PM' : 'AM';
+                                const displayHours = hours % 12 || 12;
+                                return `${displayHours}:${minutes.toString().padStart(2, '0')} ${ampm}`;
+                              })()
+                            : 'N/A'}
+                        </span>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-gray-600">Team Size:</span>
@@ -366,6 +502,58 @@ export default function BookingsManagement() {
                       </div>
                     </div>
                   </div>
+
+                  {/* Time Tracking Section */}
+                  {(selectedBooking.status === 'ASSIGNED' ||
+                    selectedBooking.status === 'ACCEPTED' ||
+                    selectedBooking.status === 'TEAM_FORMED' ||
+                    selectedBooking.status === 'ON_THE_WAY' ||
+                    selectedBooking.status === 'IN_PROGRESS' ||
+                    selectedBooking.status === 'START_SERVICE') && (
+                    <div className="bg-white border rounded-lg p-4">
+                      <h3 className="font-semibold text-lg mb-3 text-gray-900 border-b pb-2">⏱️ Service Time</h3>
+                      <div className="space-y-3">
+                        <div className="flex justify-between items-center">
+                          <span className="text-gray-600">Estimated Duration:</span>
+                          <span className="font-medium">
+                            {selectedBooking.estimated_duration_minutes
+                              ? `${Math.floor(selectedBooking.estimated_duration_minutes / 60)}h ${selectedBooking.estimated_duration_minutes % 60}m`
+                              : 'N/A'}
+                          </span>
+                        </div>
+                        <div className="flex justify-between items-center pt-2 border-t">
+                          <span className="text-gray-700 font-medium">Time Remaining:</span>
+                          <div className={`text-lg font-bold ${
+                            selectedBooking.status === 'ASSIGNED' || selectedBooking.status === 'ACCEPTED'
+                              ? 'text-gray-400'
+                              : activeTimers[selectedBooking.id] !== undefined && activeTimers[selectedBooking.id] <= 600
+                              ? 'text-red-600 animate-pulse'
+                              : activeTimers[selectedBooking.id] !== undefined && activeTimers[selectedBooking.id] <= 1800
+                              ? 'text-orange-600'
+                              : 'text-green-600'
+                          }`}>
+                            {(() => {
+                              if (selectedBooking.status === 'ASSIGNED' || selectedBooking.status === 'ACCEPTED') {
+                                return selectedBooking.estimated_duration_minutes
+                                  ? `${Math.floor(selectedBooking.estimated_duration_minutes / 60)}h ${selectedBooking.estimated_duration_minutes % 60}m (total)`
+                                  : 'No duration set';
+                              }
+                              const timer = activeTimers[selectedBooking.id];
+                              if (timer !== undefined && timer > 0) {
+                                const hours = Math.floor(timer / 3600);
+                                const minutes = Math.floor((timer % 3600) / 60);
+                                const seconds = timer % 60;
+                                return `${hours}h ${minutes}m ${seconds}s`;
+                              } else if (timer === 0) {
+                                return '⏰ TIME EXCEEDED';
+                              }
+                              return 'No deadline set';
+                            })()}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Vehicle & Location */}
                   <div className="bg-white border rounded-lg p-4">
@@ -504,7 +692,7 @@ export default function BookingsManagement() {
                       Live Tracking Map
                     </h3>
                     <div className="text-xs text-gray-500 mb-2">
-                      {['ASSIGNED', 'ACCEPTED', 'TEAM_FORMED', 'ON_THE_WAY', 'START_SERVICE'].includes(selectedBooking.status.toUpperCase()) ? (
+                      {['ASSIGNED', 'ACCEPTED', 'TEAM_FORMED', 'ON_THE_WAY', 'IN_PROGRESS', 'START_SERVICE'].includes(selectedBooking.status.toUpperCase()) ? (
                         <span>Tracking washer locations in real-time</span>
                       ) : (
                         <span>Live tracking not available for this booking status</span>

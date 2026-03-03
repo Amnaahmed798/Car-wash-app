@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Banner } from '../../../lib/types';
 import { banners } from '../../../lib/data';
 import { cn } from '../../../lib/utils';
+import { useI18n } from '@/lib/i18n';
 
 interface BannerCarouselProps {
   onBannerClick?: (banner: Banner) => void;
@@ -12,6 +13,7 @@ interface BannerCarouselProps {
 export function BannerCarousel({ onBannerClick }: BannerCarouselProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+  const { t } = useI18n();
 
   // Filter active banners
   const activeBanners = banners.filter(banner => banner.isActive);
@@ -54,13 +56,24 @@ export function BannerCarousel({ onBannerClick }: BannerCarouselProps) {
     );
   }
 
+  const getBannerTranslations = (index: number) => {
+    const keys = [
+      { title: 'banner1Title', subtitle: 'banner1Subtitle', cta: 'banner1Cta' },
+      { title: 'banner2Title', subtitle: 'banner2Subtitle', cta: 'banner2Cta' },
+      { title: 'banner3Title', subtitle: 'banner3Subtitle', cta: 'banner3Cta' }
+    ];
+    return keys[index] || keys[0];
+  };
+
   return (
     <div
       className="relative w-full h-64 overflow-hidden rounded-2xl shadow-2xl"
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
     >
-      {activeBanners.map((banner, index) => (
+      {activeBanners.map((banner, index) => {
+        const bannerT = getBannerTranslations(index);
+        return (
         <div
           key={banner.id}
           className={cn(
@@ -87,7 +100,7 @@ export function BannerCarousel({ onBannerClick }: BannerCarouselProps) {
                 }}
                 role="button"
                 tabIndex={0}
-                aria-label={`${banner.title} - ${banner.subtitle}`}
+                aria-label={`${t(`home.${bannerT.title}`)} - ${t(`home.${bannerT.subtitle}`)}`}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     if (onBannerClick) {
@@ -110,7 +123,7 @@ export function BannerCarousel({ onBannerClick }: BannerCarouselProps) {
                 }}
                 role="button"
                 tabIndex={0}
-                aria-label={`${banner.title} - ${banner.subtitle}`}
+                aria-label={`${t(`home.${bannerT.title}`)} - ${t(`home.${bannerT.subtitle}`)}`}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     if (onBannerClick) {
@@ -122,10 +135,10 @@ export function BannerCarousel({ onBannerClick }: BannerCarouselProps) {
                 }}
               >
                 <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center">
-                  <h3 className="text-white text-3xl font-bold drop-shadow-lg">{banner.title}</h3>
-                  <p className="text-white text-lg mt-2 drop-shadow-md">{banner.subtitle}</p>
+                  <h3 className="text-white text-3xl font-bold drop-shadow-lg">{t(`home.${bannerT.title}`)}</h3>
+                  <p className="text-white text-lg mt-2 drop-shadow-md">{t(`home.${bannerT.subtitle}`)}</p>
                   <button className="mt-6 bg-secondary text-primary px-8 py-3 rounded-full font-bold text-lg hover:bg-secondary/90 hover:shadow-xl transition-all duration-200 transform hover:scale-105 shadow-lg">
-                    {banner.ctaText}
+                    {t(`home.${bannerT.cta}`)}
                   </button>
                 </div>
               </div>
@@ -143,7 +156,7 @@ export function BannerCarousel({ onBannerClick }: BannerCarouselProps) {
               }}
               role="button"
               tabIndex={0}
-              aria-label={`${banner.title} - ${banner.subtitle}`}
+              aria-label={`${t(`home.${bannerT.title}`)} - ${t(`home.${bannerT.subtitle}`)}`}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   if (onBannerClick) {
@@ -155,16 +168,17 @@ export function BannerCarousel({ onBannerClick }: BannerCarouselProps) {
               }}
             >
               <div className="bg-black bg-opacity-50 w-full h-full flex flex-col items-center justify-center p-4 text-center">
-                <h3 className="text-white text-xl font-bold">{banner.title}</h3>
-                <p className="text-white text-sm mt-1">{banner.subtitle}</p>
+                <h3 className="text-white text-xl font-bold">{t(`home.${bannerT.title}`)}</h3>
+                <p className="text-white text-sm mt-1">{t(`home.${bannerT.subtitle}`)}</p>
                 <button className="mt-3 bg-secondary text-primary px-4 py-2 rounded-full font-semibold hover:bg-secondary/80 hover:text-secondary transition-colors">
-                  {banner.ctaText}
+                  {t(`home.${bannerT.cta}`)}
                 </button>
               </div>
             </div>
           )}
         </div>
-      ))}
+      );
+      })}
 
       {/* Navigation dots */}
       <div className="absolute bottom-4 left-1/2 transform -translate-x-1/2 z-20 flex space-x-2">

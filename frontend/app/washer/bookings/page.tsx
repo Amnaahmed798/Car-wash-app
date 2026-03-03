@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { FaCalendar, FaClock, FaMapMarkerAlt, FaUser, FaPhone, FaCar, FaCheck, FaTimes, FaExclamationTriangle, FaInfoCircle, FaUserFriends, FaLocationArrow } from 'react-icons/fa';
 import { Button } from '@/components/ui/button';
 import { useWasherAuth } from '@/hooks/useWasherAuth';
+import { useBookingWebSocket } from '@/hooks/useBookingWebSocket';
 import { WasherService } from '@/services/washerService';
 
 // Helper function to check if a booking date is today
@@ -58,12 +59,41 @@ export default function WasherBookingsPage() {
   const [activeTracking, setActiveTracking] = useState<{bookingId: string; intervalId: NodeJS.Timeout} | null>(null);
   const trackingIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
+  // WebSocket for real-time booking updates with 60s fallback polling
+  const { isConnected: wsConnected, useFallback, triggerRefresh } = useBookingWebSocket({
+    enabled: isAuthenticated,
+    refreshOnConnect: true, // Triggers refresh on WebSocket connect (with 5s dedup)
+    onBookingUpdate: (booking) => {
+      console.log('[Washer Bookings] Booking updated via WebSocket:', booking.id);
+      setBookings(prev => prev.map(b => b.id === booking.id ? { ...b, ...booking } : b));
+    },
+    onBookingCreated: (booking) => {
+      console.log('[Washer Bookings] New booking created via WebSocket:', booking.id);
+      fetchBookings(true);
+    },
+    fallbackPollInterval: 60000, // 60 seconds fallback
+  });
+
+  // Listen for fallback poll events
+  useEffect(() => {
+    const handleFallbackPoll = () => {
+      console.log('[Washer Bookings] Fallback poll triggered');
+      fetchBookings(true);
+    };
+
+    window.addEventListener('booking-fallback-poll', handleFallbackPoll);
+    return () => window.removeEventListener('booking-fallback-poll', handleFallbackPoll);
+  }, []);
+
   useEffect(() => {
     if (isAuthenticated) {
       fetchBookings();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated, selectedStatus]);
+
+  // NOTE: No more 10s polling - WebSocket handles real-time updates
+  // Fallback polling (60s) is handled by useBookingWebSocket hook
 
   // Cleanup interval on unmount
   useEffect(() => {
@@ -75,14 +105,23 @@ export default function WasherBookingsPage() {
     };
   }, []);
 
-  const fetchBookings = async () => {
+  const [fetchError, setFetchError] = useState<string | null>(null);
+
+  const fetchBookings = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) {
+        setLoading(true);
+      }
+      setFetchError(null);
       const response = await WasherService.getWasherBookings(selectedStatus === 'ALL' ? undefined : selectedStatus);
       setBookings(response.data || []);
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error fetching bookings:', error);
-    } finally {
+      if (!silent) {
+        setFetchError(error.message || 'Failed to load bookings. Please try again.');
+      }
+    }
+    if (!silent) {
       setLoading(false);
     }
   };
@@ -242,13 +281,31 @@ export default function WasherBookingsPage() {
 
         {/* Bookings Grid */}
         <div className="mt-6">
-          {bookings.length === 0 ? (
+          {fetchError && (
+            <div className="mb-6 bg-red-50 border border-red-200 rounded-lg p-4">
+              <div className="flex items-start">
+                <FaExclamationTriangle className="h-5 w-5 text-red-600 mr-2 flex-shrink-0" />
+                <div className="flex-1">
+                  <h4 className="text-sm font-medium text-red-900">Error loading bookings</h4>
+                  <p className="mt-1 text-sm text-red-700">{fetchError}</p>
+                  <button
+                    onClick={fetchBookings}
+                    className="mt-2 text-sm font-medium text-red-700 hover:text-red-800 underline"
+                  >
+                    Try again
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+          
+          {bookings.length === 0 && !fetchError ? (
             <div className="text-center py-12">
               <FaInfoCircle className="mx-auto h-12 w-12 text-gray-400" />
               <h3 className="mt-2 text-sm font-medium text-gray-900">No bookings found</h3>
               <p className="mt-1 text-sm text-gray-500">You don't have any bookings assigned to you yet.</p>
             </div>
-          ) : (
+          ) : !fetchError && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {bookings.map((booking) => (
                 <div key={booking.id} className="bg-white overflow-hidden shadow rounded-lg">
@@ -258,7 +315,7 @@ export default function WasherBookingsPage() {
                         <h4 className="text-lg font-semibold text-gray-900">{booking.service_type}</h4>
                         <div className="flex items-center mt-1 flex-wrap gap-2">
                           <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                            booking.status === 'PENDING' ? 'bg-gray-100 text-gray-800' :
+                            booking.status === 'ASSIGNED' ? 'bg-yellow-100 text-yellow-800' :
                             booking.status === 'ACCEPTED' ? 'bg-yellow-100 text-yellow-800' :
                             booking.status === 'TEAM_FORMED' ? 'bg-green-100 text-green-800' :
                             booking.status === 'ON_THE_WAY' ? 'bg-blue-100 text-blue-800' :
@@ -283,65 +340,6 @@ export default function WasherBookingsPage() {
                             </span>
                           )}
                         </div>
-                      </div>
-                      <div className="flex space-x-2">
-                        {/* Accept Button for ASSIGNED status - only show if this washer hasn't accepted yet */}
-                        {booking.status === 'ASSIGNED' &&
-                         booking.assigned_washers?.includes(user?.id) &&
-                         !booking.assignment_status?.confirmed_washers?.includes(user?.id) && (
-                          <button
-                            onClick={() => updateBookingStatus(booking.id, 'ACCEPTED')}
-                            className="inline-flex items-center px-3 py-1 border border-transparent text-sm font-medium rounded-md text-white bg-emerald-600 hover:bg-emerald-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500"
-                          >
-                            Accept Booking
-                          </button>
-                        )}
-
-                        {/* PENDING: Join Team */}
-                        {booking.status === 'PENDING' && (
-                          <button
-                            onClick={() => updateBookingStatus(booking.id, 'TEAM_FORMED')}
-                            className="inline-flex items-center px-3 py-1 border border-transparent text-sm font-medium rounded-md text-white bg-emerald-600 hover:bg-emerald-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500"
-                          >
-                            Join Team
-                          </button>
-                        )}
-
-                        {/* Leave button for ASSIGNED, PENDING, TEAM_FORMED, ACCEPTED */}
-                        {(booking.status === 'PENDING' || booking.status === 'TEAM_FORMED' || booking.status === 'ASSIGNED' || booking.status === 'ACCEPTED') && booking.assigned_washers?.includes(user?.id) && (
-                          <button
-                            onClick={() => updateBookingStatus(booking.id, 'CANCELLED')}
-                            className="inline-flex items-center px-3 py-1 border border-red-300 text-sm font-medium rounded-md text-red-700 bg-white hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500"
-                          >
-                            Leave
-                          </button>
-                        )}
-
-                        {/* On the Way for TEAM_FORMED */}
-                        {booking.status === 'TEAM_FORMED' && (
-                          <button
-                            onClick={() => updateBookingStatus(booking.id, 'ON_THE_WAY')}
-                            className="inline-flex items-center px-3 py-1 border border-transparent text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
-                          >
-                            On the Way
-                          </button>
-                        )}
-
-                        {/* Start Service Button - Only shows when TEAM_FORMED (both washers accepted) or ON_THE_WAY */}
-                        {(booking.status === 'TEAM_FORMED' || booking.status === 'ON_THE_WAY') && (
-                          <button
-                            onClick={() => updateBookingStatus(booking.id, 'IN_PROGRESS')}
-                            disabled={!isBookingToday(booking.booking_date)}
-                            className={`inline-flex items-center px-3 py-1 border border-transparent text-sm font-medium rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 ${
-                              isBookingToday(booking.booking_date)
-                                ? 'text-white bg-green-600 hover:bg-green-700 focus:ring-green-500'
-                                : 'text-gray-500 bg-gray-200 cursor-not-allowed'
-                            }`}
-                            title={isBookingToday(booking.booking_date) ? 'Start service for this booking' : 'Service can only be started on the booking date'}
-                          >
-                            Start Service
-                          </button>
-                        )}
                       </div>
                     </div>
 
@@ -401,7 +399,35 @@ export default function WasherBookingsPage() {
 
                         <div className="text-lg font-bold text-emerald-600">SAR {booking.total_amount}</div>
 
+                        {/* Single Status Action Button - shows only one button based on current status */}
                         <div className="mt-3">
+                          {booking.status === 'ASSIGNED' && (
+                            <button
+                              onClick={() => updateBookingStatus(booking.id, 'ACCEPTED')}
+                              className="w-full inline-flex justify-center items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-emerald-600 hover:bg-emerald-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500"
+                            >
+                              Accept Booking
+                            </button>
+                          )}
+
+                          {booking.status === 'ACCEPTED' && (
+                            <button
+                              onClick={() => updateBookingStatus(booking.id, 'TEAM_FORMED')}
+                              className="w-full inline-flex justify-center items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
+                            >
+                              Confirm Team Ready
+                            </button>
+                          )}
+
+                          {booking.status === 'TEAM_FORMED' && (
+                            <button
+                              onClick={() => updateBookingStatus(booking.id, 'ON_THE_WAY')}
+                              className="w-full inline-flex justify-center items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
+                            >
+                              On the Way
+                            </button>
+                          )}
+
                           {booking.status === 'ON_THE_WAY' && (
                             <button
                               onClick={() => updateBookingStatus(booking.id, 'IN_PROGRESS')}
@@ -420,13 +446,16 @@ export default function WasherBookingsPage() {
                             </button>
                           )}
 
-                          {booking.status === 'ACCEPTED' && (
-                            <button
-                              onClick={() => updateBookingStatus(booking.id, 'IN_PROGRESS')}
-                              className="w-full inline-flex justify-center items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-emerald-600 hover:bg-emerald-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500"
-                            >
-                              Start Service
-                            </button>
+                          {booking.status === 'COMPLETED' && (
+                            <span className="w-full inline-flex justify-center items-center px-4 py-2 text-sm font-medium rounded-md text-green-700 bg-green-100">
+                              ✓ Completed
+                            </span>
+                          )}
+
+                          {booking.status === 'CANCELLED' && (
+                            <span className="w-full inline-flex justify-center items-center px-4 py-2 text-sm font-medium rounded-md text-red-700 bg-red-100">
+                              ✗ Cancelled
+                            </span>
                           )}
                         </div>
                       </div>

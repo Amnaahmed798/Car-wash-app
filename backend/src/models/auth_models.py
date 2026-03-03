@@ -42,6 +42,8 @@ class UserBase(SQLModel):
     latitude: Optional[float] = Field(default=None)
     longitude: Optional[float] = Field(default=None)
     profile_picture: Optional[str] = Field(default=None, max_length=500)
+    is_online: bool = Field(default=False)
+    last_seen: Optional[datetime] = Field(default=None)
 
     @property
     def service_area_display(self) -> str:
@@ -83,6 +85,7 @@ class UserUpdate(SQLModel):
     latitude: Optional[float] = None
     longitude: Optional[float] = None
     profile_picture: Optional[str] = None
+    is_online: Optional[bool] = None
 
 
 class UserRead(UserBase):
@@ -93,6 +96,8 @@ class UserRead(UserBase):
     latitude: Optional[float] = None
     longitude: Optional[float] = None
     profile_picture: Optional[str] = None
+    is_online: bool = False
+    last_seen: Optional[datetime] = None
 
 
 class VerificationType(str, Enum):

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Depends, UploadFile, File
+from fastapi import APIRouter, HTTPException, Depends, UploadFile, File, Response
 from typing import List
 from sqlmodel import Session, select
 from datetime import datetime, timedelta
@@ -621,6 +621,29 @@ async def get_bookings(
             total_required = booking.team_size or 1
             confirmed_count = len(confirmed_washer_ids)
 
+            # Calculate deadline and time remaining from the primary assignment (if any)
+            deadline = None
+            time_remaining_minutes = None
+            estimated_duration_minutes = None
+            started_at = None
+            if assignments:
+                # Get the first (or main) assignment for deadline calculation
+                main_assignment = assignments[0]
+                if main_assignment.estimated_duration_minutes:
+                    estimated_duration_minutes = main_assignment.estimated_duration_minutes
+                    # Use started_at if available (when washer clicked "On the Way"), otherwise use assigned_at
+                    deadline_start = main_assignment.started_at or main_assignment.assigned_at
+                    if deadline_start:
+                        started_at = deadline_start.isoformat() if deadline_start else None
+                        deadline = deadline_start + timedelta(minutes=estimated_duration_minutes)
+                        # Calculate time remaining until deadline
+                        now = datetime.utcnow()
+                        if now < deadline:
+                            time_remaining = deadline - now
+                            time_remaining_minutes = int(time_remaining.total_seconds() / 60)
+                        else:
+                            time_remaining_minutes = 0  # Deadline passed
+
             # Build booking dictionary with extended information
             booking_dict = {
                 "id": str(booking.id),
@@ -651,7 +674,12 @@ async def get_bookings(
                     "total_required": total_required,
                     "confirmed_count": confirmed_count,
                     "is_fully_confirmed": confirmed_count >= total_required
-                }
+                },
+                # Add deadline and time remaining for time tracking
+                "deadline": deadline.isoformat() if deadline else None,
+                "started_at": started_at,
+                "time_remaining_minutes": time_remaining_minutes,
+                "estimated_duration_minutes": estimated_duration_minutes
             }
             bookings_data.append(booking_dict)
 
@@ -726,13 +754,14 @@ async def debug_washers_coords(
 @router.get("/bookings/{booking_id:uuid}/tracking")
 async def get_booking_tracking(
     booking_id: uuid.UUID,
-    current_user: UserRead = Depends(get_current_admin_user),
+    current_user: UserRead = Depends(get_current_user),
     session: Session = Depends(get_session)
 ):
     """
     Get tracking information for a specific booking.
     Returns booking location and assigned washers with their current GPS coordinates.
-    Used for live tracking map in admin booking details.
+    Used for live tracking map in admin booking details, customer view, and washer view.
+    Access: Admin (any booking), Customer (own bookings), Assigned Washers (their bookings).
     """
     try:
         # Get booking
@@ -740,20 +769,65 @@ async def get_booking_tracking(
         if not booking:
             raise HTTPException(status_code=404, detail="Booking not found")
 
+        # Check permissions: Admin, Customer (of this booking), or Assigned Washer
+        is_admin = current_user.role == UserRole.ADMIN
+        is_customer = current_user.id == booking.customer_id
+
+        # Check if current user is an assigned washer for this booking
+        assignment_query = select(BookingAssignment).where(
+            BookingAssignment.booking_id == booking_id
+        ).where(
+            BookingAssignment.washer_id == current_user.id
+        )
+        assignment = session.exec(assignment_query).first()
+        is_assigned_washer = assignment is not None
+
+        if not (is_admin or is_customer or is_assigned_washer):
+            raise HTTPException(
+                status_code=403,
+                detail="Access denied: You can only view tracking for your own bookings or bookings you're assigned to"
+            )
+
         # Get booking location coordinates
         booking_latitude = booking.latitude
         booking_longitude = booking.longitude
         booking_location = booking.location
 
+        logger.info(f"Booking {booking_id}: location='{booking_location}', lat={booking_latitude}, lon={booking_longitude}")
+
         # If booking doesn't have coordinates, try to geocode the location string
         if not booking_latitude or not booking_longitude:
+            logger.info(f"Booking {booking_id} missing coordinates, attempting geocoding...")
             from ...services.geocoding_service import GeocodingService
             geocoder = GeocodingService()
             if booking_location:
-                coords = await geocoder.geocode_address(booking_location)
-                if coords:
-                    booking_latitude = coords[0]
-                    booking_longitude = coords[1]
+                # Clean up location string - remove leading single letters and extra commas
+                cleaned_location = booking_location.strip()
+                # Remove pattern like "A, " at the beginning (single letter followed by comma)
+                if cleaned_location and len(cleaned_location) > 2 and cleaned_location[1] == ',' and cleaned_location[0].isupper() and cleaned_location[0].isalpha():
+                    cleaned_location = cleaned_location[2:].strip()
+                logger.info(f"Cleaned location: '{cleaned_location}'")
+                try:
+                    coords = await geocoder.geocode_address(cleaned_location)
+                    if coords:
+                        booking_latitude = coords[0]
+                        booking_longitude = coords[1]
+                        # Persist geocoded coordinates to database for future use
+                        booking.latitude = booking_latitude
+                        booking.longitude = booking_longitude
+                        session.add(booking)
+                        session.commit()
+                        # Refresh booking to ensure we have latest values
+                        session.refresh(booking)
+                        logger.info(f"Geocoded and saved coordinates for booking {booking_id}: {booking_latitude}, {booking_longitude}")
+                    else:
+                        logger.warning(f"Geocoding failed for booking {booking_id}: no coordinates returned")
+                except Exception as e:
+                    logger.error(f"Geocoding error for booking {booking_id}: {e}")
+            else:
+                logger.warning(f"Booking {booking_id} has no location string")
+        else:
+            logger.info(f"Booking {booking_id} already has coordinates")
 
         # Get all assignments for this booking
         assignments = session.exec(
@@ -764,11 +838,15 @@ async def get_booking_tracking(
         from datetime import datetime, timedelta
         for assignment in assignments:
             washer = session.get(User, assignment.washer_id)
-            if washer and washer.latitude and washer.longitude:
+            # Only include washers who are online AND have GPS coordinates
+            if washer and washer.is_online and washer.latitude is not None and washer.longitude is not None:
                 # Calculate deadline if estimated duration is set
+                # Only show timer for statuses where service is actually in progress or about to start:
+                # TEAM_FORMED, ON_THE_WAY, IN_PROGRESS
                 deadline = None
                 time_remaining_minutes = None
-                if assignment.estimated_duration_minutes and assignment.assigned_at:
+                if (assignment.estimated_duration_minutes and assignment.assigned_at and
+                    booking.status in [BookingStatus.TEAM_FORMED, BookingStatus.ON_THE_WAY, BookingStatus.IN_PROGRESS]):
                     deadline = assignment.assigned_at + timedelta(minutes=assignment.estimated_duration_minutes)
                     # Calculate time remaining until deadline
                     now = datetime.utcnow()
@@ -783,14 +861,15 @@ async def get_booking_tracking(
                     "full_name": washer.full_name,
                     "phone_number": washer.phone_number,
                     "profile_picture": washer.profile_picture,
-                    "latitude": washer.latitude,
-                    "longitude": washer.longitude,
+                    "latitude": washer.latitude,  # May be None if GPS not enabled
+                    "longitude": washer.longitude,  # May be None if GPS not enabled
                     "status": assignment.status.value if hasattr(assignment.status, 'value') else assignment.status,
                     "assigned_at": assignment.assigned_at.isoformat() if assignment.assigned_at else None,
                     "confirmed_at": assignment.confirmed_at.isoformat() if hasattr(assignment, 'confirmed_at') and assignment.confirmed_at else None,
                     "estimated_duration_minutes": assignment.estimated_duration_minutes,
                     "deadline": deadline.isoformat() if deadline else None,
-                    "time_remaining_minutes": time_remaining_minutes
+                    "time_remaining_minutes": time_remaining_minutes,
+                    "has_gps": washer.latitude is not None and washer.longitude is not None  # Flag for frontend
                 })
 
         return {
@@ -799,8 +878,8 @@ async def get_booking_tracking(
                 "booking": {
                     "id": str(booking.id),
                     "location": booking_location,
-                    "latitude": booking_latitude,
-                    "longitude": booking_longitude,
+                    "latitude": booking.latitude,  # Use updated booking object
+                    "longitude": booking.longitude,  # Use updated booking object
                     "service_type": booking.service_type,
                     "status": booking.status.value if hasattr(booking.status, 'value') else booking.status
                 },

@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useRouter } from 'next/navigation';
+import { useI18n } from '@/lib/i18n';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Dialog,
@@ -75,6 +77,8 @@ export default function AssignWasherModal({
   bookingId,
   onAssignmentComplete,
 }: AssignWasherModalProps) {
+  const router = useRouter();
+  const { t } = useI18n();
   const [booking, setBooking] = useState<BookingInfo | null>(null);
   const [washers, setWashers] = useState<Washer[]>([]);
   const [selectedWasherIds, setSelectedWasherIds] = useState<string[]>([]);
@@ -94,6 +98,7 @@ export default function AssignWasherModal({
   const [maxDelayMinutes, setMaxDelayMinutes] = useState<number>(0);
   const mapRef = useRef<any>(null);
   const [mapInstance, setMapInstance] = useState<any>(null);
+  const [markerPositions, setMarkerPositions] = useState<Map<string, [number, number]>>(new Map());
 
   // Load Leaflet on mount
   useEffect(() => {
@@ -226,6 +231,7 @@ export default function AssignWasherModal({
             'Content-Type': 'application/json',
             'Authorization': token ? `Bearer ${token}` : '',
           },
+          cache: 'no-store', // Prevent caching to always get fresh washer data
         }
       );
 
@@ -278,6 +284,16 @@ export default function AssignWasherModal({
     }
   }, [isOpen]);
 
+  // Calculate marker positions for washers to avoid overlap
+  useEffect(() => {
+    if (washers.length > 0) {
+      const positions = calculateMarkerPositions(washers, booking);
+      setMarkerPositions(positions);
+    } else {
+      setMarkerPositions(new Map());
+    }
+  }, [washers, booking]);
+
   // Poll for washer locations every 5 seconds
   const startLocationPolling = () => {
     if (pollIntervalRef.current) {
@@ -297,6 +313,7 @@ export default function AssignWasherModal({
               'Content-Type': 'application/json',
               'Authorization': token ? `Bearer ${token}` : '',
             },
+            cache: 'no-store', // Prevent caching to always get fresh washer data
           }
         );
 
@@ -332,6 +349,64 @@ export default function AssignWasherModal({
 
     // Set up interval (every 5 seconds for smooth tracking)
     pollIntervalRef.current = setInterval(poll, 5000);
+  };
+
+  // Calculate offset positions for washers at similar/identical locations
+  const calculateMarkerPositions = (washersList: Washer[], bookingLoc: BookingInfo | null): Map<string, [number, number]> => {
+    const positions = new Map<string, [number, number]>();
+    const radius = 0.00025; // ~27 meters - small cluster visible at most zoom levels
+    const groups: Washer[][] = [];
+
+    // Filter washers with valid coordinates
+    const washersWithCoords = washersList.filter(w => w.latitude && w.longitude);
+
+    // Group washers that are within ~50 meters of each other
+    washersWithCoords.forEach(washer => {
+      if (!washer.latitude || !washer.longitude) return;
+
+      // Try to find an existing group this washer is close to
+      let foundGroup: Washer[] | null = null;
+      for (const group of groups) {
+        const first = group[0];
+        const distance = Math.sqrt(
+          Math.pow(washer.latitude! - first.latitude!, 2) +
+          Math.pow(washer.longitude! - first.longitude!, 2)
+        );
+        if (distance < radius) {
+          foundGroup = group;
+          break;
+        }
+      }
+
+      if (foundGroup) {
+        foundGroup.push(washer);
+      } else {
+        groups.push([washer]);
+      }
+    });
+
+    // For each group, assign offset positions
+    groups.forEach((group) => {
+      if (group.length === 1) {
+        // Single washer - use exact coordinates
+        positions.set(group[0].id, [group[0].latitude!, group[0].longitude!]);
+      } else {
+        // Multiple washers at similar location - spread them out in a circle
+        const baseLat = group[0].latitude!;
+        const baseLon = group[0].longitude!;
+        const total = group.length;
+        const angleStep = (2 * Math.PI) / total;
+
+        group.forEach((washer, index) => {
+          const angle = index * angleStep;
+          const offsetLat = baseLat + Math.sin(angle) * radius;
+          const offsetLon = baseLon + Math.cos(angle) * radius;
+          positions.set(washer.id, [offsetLat, offsetLon]);
+        });
+      }
+    });
+
+    return positions;
   };
 
   const handleWasherSelect = (washerId: string) => {
@@ -509,10 +584,12 @@ export default function AssignWasherModal({
           {/* Header */}
           <DialogHeader className="mb-6">
             <DialogTitle className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
-              Assign Washers
+              {t('booking.assignWasher')}
             </DialogTitle>
             <DialogDescription className="text-gray-600 mt-2">
-              Select washers near the booking location. Required: <span className="font-semibold">{booking.team_size}</span> washer{booking.team_size !== 1 ? 's' : ''}
+              {booking.team_size > 1
+                ? t('booking.requiredWashers', { count: booking.team_size })
+                : t('booking.requiredWasher')}
             </DialogDescription>
           </DialogHeader>
 
@@ -594,25 +671,11 @@ export default function AssignWasherModal({
                         const icon = getCustomIcon(washer, isSelected);
                         if (!icon) return null;
 
-                        // Offset marker if it's at the same location as the booking to avoid overlap
-                        let position: [number, number] = [washer.latitude!, washer.longitude!];
-                        if (booking.latitude && booking.longitude &&
-                            washer.latitude === booking.latitude &&
-                            washer.longitude === booking.longitude) {
-                          // Offset by ~1km in a random direction to separate markers
-                          const offsetDegrees = 0.009; // Approximately 1km
-                          const directions = [
-                            [offsetDegrees, 0],
-                            [-offsetDegrees, 0],
-                            [0, offsetDegrees],
-                            [0, -offsetDegrees]
-                          ];
-                          const direction = directions[index % 4];
-                          position = [
-                            washer.latitude + direction[0],
-                            washer.longitude + direction[1]
-                          ];
-                        }
+                        // Get offset position from calculated positions (handles both booking overlap AND washer-washer overlap)
+                        const computedPosition = markerPositions.get(washer.id);
+                        const position: [number, number] = computedPosition
+                          ? [computedPosition[0], computedPosition[1]]
+                          : [washer.latitude!, washer.longitude!];
 
                         return (
                           <motion.div
@@ -793,7 +856,7 @@ export default function AssignWasherModal({
                                 <p className="font-semibold text-gray-900 truncate">{washer.name}</p>
                                 {index === 0 && washer.latitude && washer.longitude && (
                                   <Badge className="bg-gradient-to-r from-green-400 to-emerald-500 text-white text-xs border-0">
-                                    Nearest
+                                    {t('booking.nearest')}
                                   </Badge>
                                 )}
                                 {!washer.latitude || !washer.longitude ? (
@@ -809,9 +872,7 @@ export default function AssignWasherModal({
 
                             {/* Location */}
                             <div className="mb-2">
-                              <p className="text-sm font-semibold text-gray-700 flex items-center gap-1">
-                                <span>📍 {washer.service_area || 'Unknown location'}</span>
-                              </p>
+                              {/* Removed city name display per user request */}
                               {('location_name' in washer) && washer.location_name && (
                                 <p className="text-sm font-medium text-blue-600 mt-1 bg-blue-50 px-2 py-1 rounded break-words">
                                   {washer.location_name}
@@ -828,24 +889,24 @@ export default function AssignWasherModal({
                             {washer.is_available ? (
                               <Badge className="mb-2 bg-green-100 text-green-700 border-0 text-xs">
                                 <CheckCircle2 className="w-3 h-3 mr-1" />
-                                {washer.availability_note}
+                                {t('booking.available')}
                               </Badge>
                             ) : (
                               <div className="flex flex-col gap-1 mb-2">
                                 <Badge className="bg-amber-100 text-amber-700 border-0 text-xs self-start">
                                   <Clock className="w-3 h-3 mr-1" />
-                                  {washer.availability_note}
+                                  {t('booking.currentlyOnJob')}
                                 </Badge>
                                 {washer.current_booking_status && (
                                   <Badge variant="secondary" className="text-xs self-start">
-                                    Current job: {washer.current_booking_status}
+                                    {t('booking.currentJob')}: {t(`washerStatus.${washer.current_booking_status}`)}
                                   </Badge>
                                 )}
                                 {washer.minutes_until_free !== undefined &&
                                  washer.minutes_until_free !== null &&
                                  washer.minutes_until_free > 0 && (
                                   <Badge variant="outline" className="text-xs self-start border-gray-300 text-gray-600">
-                                    {formatDuration(washer.minutes_until_free)} until free
+                                    {formatDuration(washer.minutes_until_free)} {t('booking.minutesUntilFree')}
                                   </Badge>
                                 )}
                               </div>
@@ -859,7 +920,7 @@ export default function AssignWasherModal({
                                 </Badge>
                                 <Badge variant="outline" className="flex items-center gap-1 border-purple-200 text-purple-700">
                                   <Clock className="w-3 h-3" />
-                                  ETA: {new Date(washer.estimated_arrival).toLocaleTimeString('en-US', {
+                                  {t('booking.eta')}: {new Date(washer.estimated_arrival).toLocaleTimeString('en-US', {
                                     hour: 'numeric',
                                     minute: '2-digit',
                                     hour12: true
@@ -873,7 +934,7 @@ export default function AssignWasherModal({
                               </div>
                             ) : (
                               <div className="text-xs text-gray-500 italic">
-                                Location not enabled - cannot assign
+                                {t('booking.locationNotEnabled')}
                               </div>
                             )}
                           </div>

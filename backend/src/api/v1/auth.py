@@ -1,5 +1,6 @@
 import os
-from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks, Request
+import logging
+from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks, Request, UploadFile, File
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from sqlmodel import Session
@@ -7,22 +8,27 @@ from typing import Optional
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from ...database import get_session
 from ...models.auth_models import (
-    UserCreate, UserRead, LoginRequest, LoginResponse,
+    User, UserCreate, UserRead, LoginRequest, LoginResponse,
     RegisterResponse, VerifyEmailRequest, ForgotPasswordRequest,
     ResetPasswordRequest, CustomerRegisterRequest, WasherRegisterRequest,
     UserRole, UserStatus
 )
 from ...services.auth_service import AuthService
 from ...repositories.auth_repository import AuthRepository
-from ...auth.jwt import get_current_admin_user
+from ...auth.jwt import get_current_admin_user, get_current_user, verify_token_for_logout, verify_token_for_logout, SECRET_KEY, ALGORITHM
 import uuid
 from datetime import datetime
 import smtplib
+import shutil
+from pathlib import Path
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from fastapi.responses import RedirectResponse
 from urllib.parse import urlencode
 import requests
+from jose import jwt, JWTError
+
+logger = logging.getLogger(__name__)
 
 # Create a separate limiter for auth endpoints to avoid circular imports
 limiter = Limiter(key_func=get_remote_address)
@@ -506,10 +512,221 @@ async def update_profile(
     return current_user
 
 
+@router.post("/refresh")
+async def refresh_token(
+    request: Request,
+    session: Session = Depends(get_session)
+):
+    """
+    Refresh access token using refresh token.
+    Expects refresh token in request body.
+    Returns new access token and optionally new refresh token.
+    """
+    try:
+        body = await request.json()
+        refresh_token_str = body.get('refresh_token')
+        if not refresh_token_str:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Refresh token required"
+            )
+
+        # Verify the refresh token directly (it's a refresh token, not an access token)
+        try:
+            payload = jwt.decode(refresh_token_str, SECRET_KEY, algorithms=[ALGORITHM])
+            user_id = payload.get("sub")
+            email = payload.get("email")
+            role = payload.get("role")
+            token_type = payload.get("type")
+
+            if user_id is None or email is None or role is None or token_type != "refresh":
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid refresh token"
+                )
+        except JWTError:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid refresh token"
+            )
+
+        # Check if user exists and has valid role
+        user = session.get(User, user_id)
+        if not user:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="User not found"
+            )
+
+        # Check user status (only active users can get new tokens)
+        if user.status not in [UserStatus.ACTIVE, UserStatus.APPROVED]:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="User account is not active"
+            )
+
+        # Create new access token
+        access_token = auth_service.create_access_token(data={
+            "sub": str(user.id),
+            "email": user.email,
+            "role": user.role.value if hasattr(user.role, 'value') else user.role
+        })
+
+        # Create new refresh token (rotate for security)
+        new_refresh_token = auth_service.create_refresh_token(data={
+            "sub": str(user.id),
+            "email": user.email,
+            "role": user.role.value if hasattr(user.role, 'value') else user.role
+        })
+
+        return {
+            "status": "success",
+            "access_token": access_token,
+            "refresh_token": new_refresh_token,
+            "token_type": "bearer",
+            "user": UserRead.from_orm(user)
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Token refresh error: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to refresh token"
+        )
+
+
 @router.post("/logout")
-async def logout():
-    """Logout user."""
+async def logout(
+    request: Request,
+    session: Session = Depends(get_session)
+):
+    """Logout user and clear GPS coordinates.
+    Accepts expired tokens to allow logout even if token has expired.
+    """
+    import sys
+    print(f"[DEBUG LOGOUT] ============ LOGOUT TRIGGERED ============", file=sys.stderr)
+    sys.stderr.flush()
+
+    # Extract token from Authorization header
+    auth_header = request.headers.get("Authorization")
+    if not auth_header or not auth_header.startswith("Bearer "):
+        print(f"[DEBUG LOGOUT] ❌ No Authorization header", file=sys.stderr)
+        sys.stderr.flush()
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing or invalid token")
+
+    token = auth_header.replace("Bearer ", "")
+    print(f"[DEBUG LOGOUT] Token extracted (first 20 chars): {token[:20]}...", file=sys.stderr)
+    sys.stderr.flush()
+
+    # Verify token (allows expired for logout)
+    try:
+        user_id = verify_token_for_logout(token)
+        print(f"[DEBUG LOGOUT] Token verified, user ID: {user_id}", file=sys.stderr)
+        sys.stderr.flush()
+    except HTTPException as e:
+        print(f"[DEBUG LOGOUT] ❌ Token verification failed: {e.detail}", file=sys.stderr)
+        sys.stderr.flush()
+        raise
+
+    try:
+        from ...models.auth_models import User
+        user = session.get(User, user_id)
+        print(f"[DEBUG LOGOUT] Found user: {user is not None}, Name: {user.full_name if user else 'N/A'}", file=sys.stderr)
+        if user:
+            print(f"[DEBUG LOGOUT] BEFORE: lat={user.latitude}, lon={user.longitude}, updated_at={user.updated_at}", file=sys.stderr)
+            sys.stderr.flush()
+
+            user.latitude = None
+            user.longitude = None
+            user.is_online = False  # Also set offline on logout
+            session.add(user)
+            session.commit()
+            print(f"[DEBUG LOGOUT] COMMITTED", file=sys.stderr)
+            sys.stderr.flush()
+
+            # Force a new query to verify
+            session.expire(user)  # Expire from session cache
+            user_refreshed = session.get(User, user_id)
+            print(f"[DEBUG LOGOUT] AFTER REFRESH: lat={user_refreshed.latitude if user_refreshed else 'N/A'}, lon={user_refreshed.longitude if user_refreshed else 'N/A'}", file=sys.stderr)
+            sys.stderr.flush()
+
+            logger.info(f"Cleared GPS coordinates for user {user_id} on logout")
+            print(f"[DEBUG LOGOUT] ✓ GPS cleared for user {user_id}", file=sys.stderr)
+            sys.stderr.flush()
+        else:
+            print(f"[DEBUG LOGOUT] ⚠ User not found in database!", file=sys.stderr)
+            sys.stderr.flush()
+    except Exception as e:
+        logger.error(f"Error clearing GPS on logout for user {user_id}: {e}")
+        print(f"[DEBUG LOGOUT] ❌ ERROR: {e}", file=sys.stderr)
+        sys.stderr.flush()
+        raise
+
     return {"status": "success", "message": "Successfully logged out"}
+
+@router.post("/profile/upload-picture")
+async def upload_profile_picture(
+    file: UploadFile = File(...),
+    current_user: UserRead = Depends(get_current_user),
+    session: Session = Depends(get_session)
+):
+    """
+    Upload a profile picture for the current user
+    """
+    try:
+        # Validate file type
+        allowed_extensions = {'.jpg', '.jpeg', '.png', '.gif', '.webp'}
+        file_ext = Path(file.filename).suffix.lower() if file.filename else ''
+        if file_ext not in allowed_extensions:
+            raise HTTPException(status_code=400, detail="Invalid file type. Only JPG, PNG, GIF, and WebP are allowed.")
+
+        # Validate file size (max 5MB)
+        file.file.seek(0, 2)  # Seek to end
+        file_size = file.file.tell()
+        file.file.seek(0)  # Reset to beginning
+        if file_size > 5 * 1024 * 1024:
+            raise HTTPException(status_code=400, detail="File size too large. Maximum 5MB allowed.")
+
+        # Create unique filename
+        unique_id = uuid.uuid4().hex[:8]
+        filename = f"{current_user.id}_{unique_id}{file_ext}"
+        upload_dir = Path("uploads/profile_pictures")
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        file_path = upload_dir / filename
+
+        # Save file
+        with open(file_path, "wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
+
+        # Get the URL (served via static files mount)
+        base_url = "http://localhost:8000"  # Adjust for production
+        profile_picture_url = f"{base_url}/uploads/profile_pictures/{filename}"
+
+        # Update user's profile_picture field
+        user = session.get(User, current_user.id)
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+
+        user.profile_picture = profile_picture_url
+        user.updated_at = datetime.utcnow()
+        session.add(user)
+        session.commit()
+        session.refresh(user)
+
+        return {
+            "status": "success",
+            "data": {
+                "profile_picture": profile_picture_url,
+                "message": "Profile picture uploaded successfully"
+            }
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error uploading profile picture: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to upload profile picture: {str(e)}")
 
 
 # Admin endpoints for washer approval - removing duplicate function

@@ -6,8 +6,10 @@ import Link from 'next/link';
 import { login } from '@/lib/auth-service';
 import { FcGoogle } from 'react-icons/fc';
 import { handleOAuthFlow } from '@/utils/webview-utils';
+import { useI18n } from '@/lib/i18n';
 
 const LoginPage = () => {
+  const { t } = useI18n();
   const [formData, setFormData] = useState({
     email: '',
     password: ''
@@ -55,9 +57,11 @@ const LoginPage = () => {
       };
       localStorage.setItem('user', JSON.stringify(updatedUser));
 
-      console.log('Tokens stored in localStorage');
-      console.log('Stored access_token:', !!localStorage.getItem('access_token'));
-      console.log('Stored user:', localStorage.getItem('user'));
+      console.log('[Login] Tokens stored in localStorage');
+      console.log('[Login] Stored access_token:', !!localStorage.getItem('access_token'));
+      console.log('[Login] Stored refresh_token:', !!localStorage.getItem('refresh_token'));
+      console.log('[Login] Stored user:', localStorage.getItem('user'));
+      console.log('[Login] User role:', result.user.role);
 
       // Check if there are saved booking details
       const savedBookingDetails = localStorage.getItem('booking_details');
@@ -119,12 +123,12 @@ const LoginPage = () => {
     <div className="min-h-screen bg-background flex flex-col justify-center py-12 sm:px-6 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
         <h2 className="mt-6 text-center text-3xl font-extrabold text-primary">
-          Sign in to your account
+          {t('auth.login.title')}
         </h2>
         <p className="mt-2 text-center text-sm text-gray-600">
-          Or{' '}
+          {t('auth.login.noAccount')}{' '}
           <Link href="/register" className="font-medium text-secondary hover:text-yellow-500">
-            register for a new account
+            {t('auth.login.registerHere')}
           </Link>
         </p>
       </div>
@@ -140,7 +144,7 @@ const LoginPage = () => {
           <form className="space-y-6" onSubmit={handleSubmit}>
             <div>
               <label htmlFor="email" className="block text-sm font-medium text-primary">
-                Email address
+                {t('auth.login.email')}
               </label>
               <div className="mt-1">
                 <input
@@ -158,7 +162,7 @@ const LoginPage = () => {
 
             <div>
               <label htmlFor="password" className="block text-sm font-medium text-primary">
-                Password
+                {t('auth.login.password')}
               </label>
               <div className="mt-1">
                 <input
@@ -183,13 +187,13 @@ const LoginPage = () => {
                   className="h-4 w-4 text-secondary focus:ring-secondary border-gray-300 rounded"
                 />
                 <label htmlFor="remember-me" className="ml-2 block text-sm text-primary">
-                  Remember me
+                  {t('auth.login.rememberMe')}
                 </label>
               </div>
 
               <div className="text-sm">
                 <Link href="/forgot-password" className="font-medium text-secondary hover:text-yellow-500">
-                  Forgot your password?
+                  {t('auth.login.forgotPassword')}
                 </Link>
               </div>
             </div>
@@ -200,7 +204,7 @@ const LoginPage = () => {
                 disabled={loading}
                 className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-secondary hover:bg-yellow-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-secondary disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {loading ? 'Signing in...' : 'Sign in'}
+                {loading ? t('auth.login.loggingIn') : t('auth.login.loginButton')}
               </button>
             </div>
           </form>
@@ -211,7 +215,7 @@ const LoginPage = () => {
                 <div className="w-full border-t border-gray-300" />
               </div>
               <div className="relative flex justify-center text-sm">
-                <span className="px-2 bg-white text-primary">Or continue with</span>
+                <span className="px-2 bg-white text-primary">{t('auth.login.orContinueWith')}</span>
               </div>
             </div>
 
@@ -222,7 +226,7 @@ const LoginPage = () => {
                 className="w-full inline-flex justify-center py-2 px-4 border border-gray-300 rounded-md shadow-sm bg-white text-sm font-medium text-gray-700 hover:bg-gray-50"
               >
                 <FcGoogle className="w-5 h-5 mr-2" />
-                Sign in with Google
+                {t('auth.login.signInWithGoogle')}
               </button>
             </div>
           </div>

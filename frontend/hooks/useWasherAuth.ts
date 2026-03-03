@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { getCurrentUser, isAuthenticatedAsync } from '@/lib/auth-service';
+import { getCurrentUser, isAuthenticated } from '@/lib/auth-service';
 
 interface AuthState {
   isAuthenticated: boolean;
@@ -15,56 +15,21 @@ export const useWasherAuth = () => {
   });
 
   useEffect(() => {
-    const checkAuth = async () => {
-      // Small delay to ensure localStorage is ready after navigation
-      await new Promise(resolve => setTimeout(resolve, 100));
-
+    const checkAuth = () => {
       if (typeof window !== 'undefined') {
-        try {
-          // First try the server-side verification (primary method)
-          const isServerAuthenticated = await isAuthenticatedAsync();
+        // Use synchronous localStorage check - no API calls
+        const token = localStorage.getItem('access_token');
+        const user = getCurrentUser();
 
-          // If server-side auth passes, get the user and verify washer role
-          if (isServerAuthenticated) {
-            const user = getCurrentUser();
-            const isWasher = user?.role === 'WASHER';
+        const hasToken = !!token;
+        const hasUser = !!user;
+        const isWasher = user?.role === 'WASHER';
 
-            setAuthState({
-              isAuthenticated: isWasher,
-              user: user,
-              isLoading: false,
-            });
-            return;
-          }
-
-          // Fallback: if server-side verification fails, check localStorage only
-          // This handles cases where backend is temporarily unavailable
-          const token = localStorage.getItem('access_token');
-          const user = getCurrentUser();
-
-          const isLocalStorageAuth = !!token && !!user;
-          const isWasher = user?.role === 'WASHER';
-
-          setAuthState({
-            isAuthenticated: isLocalStorageAuth && isWasher,
-            user: user,
-            isLoading: false,
-          });
-        } catch (error) {
-          console.error('Error checking authentication:', error);
-          // If there's an error with server auth, fall back to localStorage
-          const token = localStorage.getItem('access_token');
-          const user = getCurrentUser();
-
-          const isLocalStorageAuth = !!token && !!user;
-          const isWasher = user?.role === 'WASHER';
-
-          setAuthState({
-            isAuthenticated: isLocalStorageAuth && isWasher,
-            user: user,
-            isLoading: false,
-          });
-        }
+        setAuthState({
+          isAuthenticated: hasToken && hasUser && isWasher,
+          user: user,
+          isLoading: false,
+        });
       } else {
         setAuthState({
           isAuthenticated: false,

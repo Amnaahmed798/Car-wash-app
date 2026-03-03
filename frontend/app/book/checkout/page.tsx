@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import LayoutWrapper from '../../components/layout/layout-wrapper';
 import Link from 'next/link';
@@ -31,7 +31,19 @@ interface SelectedServiceData {
   selectedVehicleType: VehicleType;
 }
 
-export default function CheckoutPage() {
+// Loading fallback component
+function CheckoutLoading() {
+  return (
+    <div className="min-h-screen flex items-center justify-center">
+      <div className="text-center">
+        <div className="w-16 h-16 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+        <p className="text-gray-600">Loading checkout...</p>
+      </div>
+    </div>
+  );
+}
+
+function CheckoutContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const [selectedServiceData, setSelectedServiceData] = useState<SelectedServiceData | null>(null);
@@ -55,44 +67,43 @@ export default function CheckoutPage() {
   const [isUrgentBooking, setIsUrgentBooking] = useState<boolean>(false);
 
   // Get service data from URL parameters
-useEffect(() => {
-  if (!searchParams) return; // ✅ Guard against null
+  useEffect(() => {
+    if (!searchParams) return; // ✅ Guard against null
 
-  const selectedDataParam = searchParams.get('selectedData');
-  const dateParam = searchParams.get('date');
-  const timeParam = searchParams.get('time');
-  const locationParam = searchParams.get('location');
-  const urgentParam = searchParams.get('urgent');
+    const selectedDataParam = searchParams.get('selectedData');
+    const dateParam = searchParams.get('date');
+    const timeParam = searchParams.get('time');
+    const locationParam = searchParams.get('location');
+    const urgentParam = searchParams.get('urgent');
 
-  if (selectedDataParam) {
-    try {
-      const parsedData: SelectedServiceData = JSON.parse(decodeURIComponent(selectedDataParam));
-      setSelectedServiceData(parsedData);
-    } catch (error) {
-      console.error('Error parsing selected data:', error);
+    if (selectedDataParam) {
+      try {
+        const parsedData: SelectedServiceData = JSON.parse(decodeURIComponent(selectedDataParam));
+        setSelectedServiceData(parsedData);
+      } catch (error) {
+        console.error('Error parsing selected data:', error);
+      }
     }
-  }
 
-  if (dateParam) setSelectedDate(dateParam);
-  if (timeParam) setSelectedTime(timeParam);
+    if (dateParam) setSelectedDate(dateParam);
+    if (timeParam) setSelectedTime(timeParam);
 
-  if (locationParam) {
-    try {
-      // Try to parse as JSON first (for location object), otherwise use as string
-      const parsedLocation = JSON.parse(decodeURIComponent(locationParam));
-      setLocation(parsedLocation.address || '');
-    } catch (error) {
-      // If parsing fails, use as a plain string
-      setLocation(decodeURIComponent(locationParam));
+    if (locationParam) {
+      try {
+        // Try to parse as JSON first (for location object), otherwise use as string
+        const parsedLocation = JSON.parse(decodeURIComponent(locationParam));
+        setLocation(parsedLocation.address || '');
+      } catch (error) {
+        // If parsing fails, use as a plain string
+        setLocation(decodeURIComponent(locationParam));
+      }
     }
-  }
 
-  // Check if this is an urgent booking
-  if (urgentParam === 'true') {
-    setIsUrgentBooking(true);
-  }
-}, [searchParams]);
-
+    // Check if this is an urgent booking
+    if (urgentParam === 'true') {
+      setIsUrgentBooking(true);
+    }
+  }, [searchParams]);
 
   // Check authentication and fetch user profile when page loads
   const [userId, setUserId] = useState<string | null>(null);
@@ -921,5 +932,14 @@ useEffect(() => {
         </div>
       </div>
     </LayoutWrapper>
+  );
+}
+
+// Wrap the component in Suspense for useSearchParams
+export default function CheckoutPage() {
+  return (
+    <Suspense fallback={<CheckoutLoading />}>
+      <CheckoutContent />
+    </Suspense>
   );
 }

@@ -8,6 +8,39 @@ from ...models.database_models import Service
 router = APIRouter()
 service_catalog_service = ServiceCatalogService()
 
+@router.get("/services/public")
+async def get_public_services(session: Session = Depends(get_session)):
+    """
+    Get all active services (public endpoint, no authentication required)
+    Returns only active main services and sub-services for public viewing
+    """
+    try:
+        # Get all active services
+        services = await service_catalog_service.get_all_services(session, include_inactive=False)
+
+        # Convert services to the expected format
+        services_data = []
+        for service in services:
+            service_data = {
+                "id": str(service.id),
+                "name": service.name,
+                "slug": service.slug,
+                "description": service.description,
+                "category": service.category,
+                "icon": service.icon,
+                "is_active": service.is_active,
+                "parent_service_id": service.parent_service_id,
+                "service_type": service.service_type,
+                "created_at": service.created_at.isoformat() if service.created_at else None,
+                "updated_at": service.updated_at.isoformat() if service.updated_at else None,
+            }
+            services_data.append(service_data)
+
+        return services_data
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to retrieve services: {str(e)}")
+
+
 @router.get("/services")
 async def get_services(session: Session = Depends(get_session)):
     """

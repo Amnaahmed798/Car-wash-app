@@ -14,6 +14,7 @@ from sqlalchemy import and_
 import logging
 
 from ..models.auth_models import User, Booking, BookingStatus, UserStatus, UserRole
+from ..models.booking_assignment import BookingAssignment, BookingAssignmentStatus
 from .geocoding_service import GeocodingService
 from .saudi_geocoder import SaudiGeocoder
 
@@ -116,6 +117,8 @@ class AssignmentService:
     async def get_available_washers(
         self,
         booking: Booking,
+        booking_lat: float = None,
+        booking_lon: float = None,
         limit: int = 5
     ) -> List[dict]:
         """
@@ -125,23 +128,31 @@ class AssignmentService:
 
         Args:
             booking: The booking to assign
+            booking_lat: Real-time geocoded booking latitude
+            booking_lon: Real-time geocoded booking longitude
             limit: Maximum number of washers to return
 
         Returns:
             List of suggested washers with distance, travel time, availability info, and notes
         """
+        # Use provided real-time coordinates, fallback to booking coordinates
+        if not booking_lat or not booking_lon:
+            booking_lat = booking.latitude
+            booking_lon = booking.longitude
+
         # Validate booking has coordinates
-        if not booking.latitude or not booking.longitude:
+        if not booking_lat or not booking_lon:
             logger.warning(f"Booking {booking.id} has no verified coordinates - cannot calculate distances")
             return []
 
-        # Find washers that meet criteria
+        # Find washers that meet criteria AND are explicitly online (clicked "Go Online")
         query = select(User).where(
             and_(
                 User.role == UserRole.WASHER,
                 User.status == UserStatus.APPROVED,
+                User.is_online == True,
                 User.latitude.is_not(None),
-                User.longitude.is_not(None)
+                User.longitude.is_not(None),
             )
         )
 
@@ -177,22 +188,19 @@ class AssignmentService:
 
         suggested_washers = []
 
-        for washer in washers:
+        for idx, washer in enumerate(washers):
             # Skip washers without coordinates
             if not washer.latitude or not washer.longitude:
                 logger.warning(f"Washer {washer.full_name} missing coordinates, skipping")
                 continue
 
-            # Calculate distance
+            # Calculate distance using real-time booking coordinates
             distance_km = self.haversine_distance(
-                booking.latitude,
-                booking.longitude,
+                booking_lat,
+                booking_lon,
                 washer.latitude,
                 washer.longitude
             )
-
-            logger.info(f"Washer {washer.full_name}: distance to booking = {distance_km} km")
-
 
             # Check if washer is available during the requested booking time
             availability_status = self._check_washer_availability(
@@ -204,6 +212,8 @@ class AssignmentService:
 
             # Calculate travel time (used for all washers)
             travel_time_minutes = self.calculate_travel_time(distance_km)
+
+            # ... rest of the loop logic stays the same ...
 
             # Determine departure time and arrival based on availability
             if availability_status['available']:
@@ -217,19 +227,26 @@ class AssignmentService:
                 # Washer is busy - they can only depart after finishing current job(s)
                 earliest_start = availability_status.get('earliest_start')
                 if not earliest_start:
-                    # Can't determine when they'll be free - skip this washer
-                    continue
-                departure_time = earliest_start
-                is_available = False
-                availability_note = availability_status.get('note', 'Busy')
-                next_available_time = earliest_start.isoformat()
-                # Get the status of the conflicting booking from the list
-                conflicting_bookings = availability_status.get('conflicting_bookings', [])
-                current_booking_status = None
-                if conflicting_bookings and len(conflicting_bookings) > 0:
-                    # Booking status is an enum; get its string value
-                    status_obj = conflicting_bookings[0].status
-                    current_booking_status = status_obj.value if hasattr(status_obj, 'value') else str(status_obj)
+                    # Can't determine when they'll be free - still include but mark as unavailable
+                    # Use a departure time far in the future to indicate they likely won't make it
+                    departure_time = datetime.now() + timedelta(days=365)
+                    is_available = False
+                    availability_note = availability_status.get('note', 'Busy - schedule conflict')
+                    next_available_time = None
+                    current_booking_status = None
+                else:
+                    departure_time = earliest_start
+                    is_available = False
+                    availability_note = availability_status.get('note', 'Busy')
+                    next_available_time = earliest_start.isoformat()
+                    # Get the current booking status from either active assignment or conflicting bookings
+                    current_booking_status = availability_status.get('current_booking_status')
+                    if not current_booking_status:
+                        conflicting_bookings = availability_status.get('conflicting_bookings', [])
+                        if conflicting_bookings and len(conflicting_bookings) > 0:
+                            # Booking status is an enum; get its string value
+                            status_obj = conflicting_bookings[0].status
+                            current_booking_status = status_obj.value if hasattr(status_obj, 'value') else str(status_obj)
 
             # Calculate actual arrival time at booking location
             estimated_arrival = departure_time + timedelta(minutes=travel_time_minutes)
@@ -240,6 +257,9 @@ class AssignmentService:
             if not is_available and earliest_start:
                 time_diff = earliest_start - datetime.now()
                 minutes_until_free = max(0, round(time_diff.total_seconds() / 60))
+            elif not is_available and not earliest_start:
+                # Busy but can't determine when free - mark as unavailable indefinitely
+                minutes_until_free = None
 
             suggested_washers.append({
                 "id": str(washer.id),
@@ -309,6 +329,58 @@ class AssignmentService:
         Check if washer is available for the requested booking time.
         Returns dict with 'available' bool and 'note' explaining status.
         """
+        # FIRST: Check if washer has any ACTIVE assignments (ASSIGNED, CONFIRMED, ON_THE_WAY, IN_PROGRESS)
+        # These washers should be marked as BUSY regardless of schedule
+        active_assignments = self.session.exec(
+            select(BookingAssignment)
+            .where(BookingAssignment.washer_id == washer.id)
+            .where(
+                BookingAssignment.status.in_([
+                    BookingAssignmentStatus.ASSIGNED,
+                    BookingAssignmentStatus.CONFIRMED,
+                    BookingAssignmentStatus.ON_THE_WAY,
+                    BookingAssignmentStatus.IN_PROGRESS
+                ])
+            )
+        ).all()
+
+        if active_assignments:
+            # Washer is currently busy with an active job.
+            # Calculate when they'll be free by checking all active assignments and finding the earliest completion.
+            earliest_completion = None
+
+            for assignment in active_assignments:
+                # Determine start time (when the current job began or is scheduled to begin)
+                start_time = assignment.started_at or assignment.assigned_at
+                if not start_time:
+                    logger.warning(f"Assignment {assignment.id} has no started_at or assigned_at; cannot compute completion")
+                    continue
+
+                # Determine duration (with fallback to 2 hours if not set)
+                duration_minutes = assignment.estimated_duration_minutes
+                if duration_minutes is None:
+                    logger.warning(f"Assignment {assignment.id} missing estimated_duration_minutes; using default 2 hours")
+                    duration_minutes = 120
+
+                completion_time = start_time + timedelta(minutes=duration_minutes)
+                if assignment.extended_minutes:
+                    completion_time += timedelta(minutes=assignment.extended_minutes)
+
+                if earliest_completion is None or completion_time < earliest_completion:
+                    earliest_completion = completion_time
+
+            if earliest_completion is None:
+                # Could not compute for any assignment, use fallback
+                earliest_completion = datetime.now() + timedelta(hours=2)
+
+            return {
+                'available': False,
+                'note': 'Currently on a job',
+                'earliest_start': earliest_completion,
+                'conflicting_bookings': [],
+                'current_booking_status': active_assignments[0].status.value if hasattr(active_assignments[0].status, 'value') else str(active_assignments[0].status)
+            }
+        
         if not existing_bookings:
             return {
                 'available': True,
@@ -413,47 +485,38 @@ class AssignmentService:
             logger.warning(f"Booking {booking_id} not found")
             raise ValueError(f"Booking not found: {booking_id}")
 
-        # Ensure booking has coordinates (geocode if missing)
-        if not booking.latitude or not booking.longitude:
-            logger.info(f"Booking {booking_id} missing coordinates. Location: {booking.location}")
-            if booking.location:
-                logger.info(f"Geocoding booking {booking_id} location: {booking.location}")
+        # Use booking coordinates for distance calculation
+        # Note: In real-world apps, booking location is set when customer places the order
+        # We use the stored booking coordinates rather than trying to re-geocode,
+        # since the geocoding APIs have limitations with street-level precision
+        booking_lat = booking.latitude
+        booking_lon = booking.longitude
 
-                # Strategy 1: Try Saudi-specific geocoder (local database + Arabic parsing)
+        if not booking_lat or not booking_lon:
+            logger.info(f"Booking {booking_id} missing coordinates. Attempting to geocode: {booking.location}")
+
+            if booking.location:
+                # Try to geocode the location
                 coords = self.saudi_geocoder.geocode_address(booking.location)
                 if coords:
-                    booking.latitude = coords[0]
-                    booking.longitude = coords[1]
-                    self.session.commit()
-                    logger.info(f"✅ SaudiGeocoder success: ({booking.latitude}, {booking.longitude})")
+                    booking_lat, booking_lon = coords[0], coords[1]
+                    logger.info(f"✅ Geocoded to: ({booking_lat}, {booking_lon})")
                 else:
-                    # Strategy 2: Try Nominatim (GeocodingService) as backup
-                    logger.info(f"SaudiGeocoder failed, trying Nominatim...")
-                    coords = await self.geocoding_service.geocode_address(booking.location)
-                    if coords:
-                        booking.latitude = coords[0]
-                        booking.longitude = coords[1]
-                        self.session.commit()
-                        logger.info(f"✅ Nominatim success: ({booking.latitude}, {booking.longitude})")
+                    # Fallback to customer location if available
+                    if booking.customer and booking.customer.latitude and booking.customer.longitude:
+                        booking_lat, booking_lon = booking.customer.latitude, booking.customer.longitude
+                        logger.info(f"Using customer coordinates: ({booking_lat}, {booking_lon})")
                     else:
-                        # Strategy 3: Try customer's coordinates if available
-                        if booking.customer and booking.customer.latitude and booking.customer.longitude:
-                            logger.info(f"Using customer's coordinates as fallback for booking {booking_id}")
-                            booking.latitude = booking.customer.latitude
-                            booking.longitude = booking.customer.longitude
-                            self.session.commit()
-                            logger.info(f"✅ Customer fallback: ({booking.latitude}, {booking.longitude})")
-                        else:
-                            logger.warning(f"❌ All geocoding strategies failed - coordinates remain NULL")
+                        logger.warning(f"❌ Unable to determine booking coordinates")
             else:
-                logger.warning(f"Booking {booking_id} has no location - coordinates remain NULL")
+                logger.warning(f"Booking has no location text to geocode")
         else:
-            logger.info(f"Booking {booking_id} already has coordinates: ({booking.latitude}, {booking.longitude})")
+            logger.info(f"Using booking coordinates: ({booking_lat}, {booking_lon})")
 
-        # Get available washers
-        suggested_washers = await self.get_available_washers(booking, limit=5)
+        # Get available washers using real-time booking coordinates
+        suggested_washers = await self.get_available_washers(booking, booking_lat, booking_lon, limit=5)
 
-        # Build response
+        # Build response with real-time geocoded coordinates
         response = {
             "booking": {
                 "id": str(booking.id),
@@ -463,8 +526,8 @@ class AssignmentService:
                 "service_type": booking.service_type,
                 "vehicle_type": booking.vehicle_type,
                 "team_size": booking.team_size or 1,
-                "latitude": booking.latitude,
-                "longitude": booking.longitude
+                "latitude": booking_lat,
+                "longitude": booking_lon
             },
             "suggested_washers": suggested_washers,
             "total_found": len(suggested_washers)

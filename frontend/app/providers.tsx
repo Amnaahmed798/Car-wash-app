@@ -1,12 +1,15 @@
 'use client';
 
 import { FeedbackProvider } from './context/feedback-context';
+import { ToastProvider } from '@/components/ui/toast';
 import { ReactNode } from 'react';
 
 export default function Providers({ children }: { children: ReactNode }) {
   return (
     <FeedbackProvider>
-      {children}
+      <ToastProvider>
+        {children}
+      </ToastProvider>
     </FeedbackProvider>
   );
 }

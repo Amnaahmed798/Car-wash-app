@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { Service } from '../../../lib/types';
 import { getPublicServices } from '../../../lib/api';
 import { cn } from '../../../lib/utils';
+import { useI18n } from '@/lib/i18n';
 
 interface WaterlessWashProps {
   onServiceSelect?: (service: Service) => void;
@@ -12,6 +13,14 @@ interface WaterlessWashProps {
 export function WaterlessWash({ onServiceSelect }: WaterlessWashProps) {
   const [waterlessService, setWaterlessService] = useState<Service | null>(null);
   const [loading, setLoading] = useState(true);
+  const { t, locale } = useI18n();
+
+  // Helper function to translate service name
+  const translateServiceName = (service: Service): string => {
+    if (locale === 'en') return service.name;
+    const translated = t('home.serviceCarWashing');
+    return translated !== 'home.serviceCarWashing' ? translated : service.name;
+  };
 
   useEffect(() => {
     const fetchWaterlessService = async () => {
@@ -85,9 +94,9 @@ export function WaterlessWash({ onServiceSelect }: WaterlessWashProps) {
           </div>
         </div>
         <div>
-          <h3 className="font-bold text-lg text-emerald-900">{waterlessService.name}</h3>
+          <h3 className="font-bold text-lg text-emerald-900">{translateServiceName(waterlessService)}</h3>
           <p className="text-base text-gray-700 mt-1">{waterlessService.description}</p>
-          <p className="text-sm text-emerald-700 mt-2 font-semibold">✓ Eco-friendly wash option</p>
+          <p className="text-sm text-emerald-700 mt-2 font-semibold">✓ {t('home.waterlessEcoFriendly')}</p>
         </div>
       </div>
     </div>

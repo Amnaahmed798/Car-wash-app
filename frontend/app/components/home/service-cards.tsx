@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { Service } from '../../../lib/types';
 import { getPublicServices } from '../../../lib/api';
 import { cn } from '../../../lib/utils';
+import { useI18n } from '@/lib/i18n';
 
 interface ServiceCardsProps {
   onServiceSelect?: (service: Service, multiSelect?: boolean) => void;
@@ -14,6 +15,38 @@ export function ServiceCards({ onServiceSelect }: ServiceCardsProps) {
   const [services, setServices] = useState<Service[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const { t, locale } = useI18n();
+
+  // Helper function to translate service names based on slug
+  const translateServiceName = (service: Service): string => {
+    // If locale is English, return the name as-is (from backend)
+    if (locale === 'en') return service.name;
+
+    // Map service slugs to translation keys
+    const serviceKeyMap: Record<string, string> = {
+      'car-washing': 'serviceCarWashing',
+      'basic-wash': 'serviceCarWashing',
+      'premium-wash': 'serviceDeepCleaning',
+      'deluxe-wash': 'serviceDeepCleaning',
+      'deep-cleaning': 'serviceDeepCleaning',
+      'house-cleaning': 'serviceHouseCleaning',
+      'gardening': 'serviceGardening',
+      'window-cleaning': 'serviceCarWashing', // Use existing translation for now
+      'waterless-wash': 'serviceCarWashing'
+    };
+
+    const key = serviceKeyMap[service.slug];
+    if (key) {
+      const translated = t(`home.${key}`);
+      // Return translation if it exists and is different from the key
+      if (translated && translated !== `home.${key}`) {
+        return translated;
+      }
+    }
+
+    // Fallback: return the original name if no translation found
+    return service.name;
+  };
 
   useEffect(() => {
     const fetchServicesData = async () => {
@@ -104,7 +137,7 @@ export function ServiceCards({ onServiceSelect }: ServiceCardsProps) {
   if (loading) {
     return (
       <div className="flex flex-row justify-center gap-6">
-        <p className="text-gray-500">Loading services...</p>
+        <p className="text-gray-500">{t('home.loadingServices')}</p>
       </div>
     );
   }
@@ -112,7 +145,7 @@ export function ServiceCards({ onServiceSelect }: ServiceCardsProps) {
   if (error) {
     return (
       <div className="flex flex-row justify-center gap-6">
-        <p className="text-red-500">Error: {error}</p>
+        <p className="text-red-500">{t('home.errorLoadingServices')}: {error}</p>
       </div>
     );
   }
@@ -173,7 +206,7 @@ export function ServiceCards({ onServiceSelect }: ServiceCardsProps) {
               </div>
             )}
           </div>
-          <h3 className="font-bold text-center text-sm mt-3 text-gray-900 tracking-wide">{service.name}</h3>
+          <h3 className="font-bold text-center text-sm mt-3 text-gray-900 tracking-wide">{translateServiceName(service)}</h3>
         </div>
       ))}
     </div>

@@ -1,9 +1,11 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import LayoutWrapper from '../components/layout/layout-wrapper';
+import { useI18n } from '@/lib/i18n';
 
 export default function MembershipPage() {
+  const { t, isLoaded } = useI18n();
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
   const [selectedDuration, setSelectedDuration] = useState<number | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -41,7 +43,37 @@ export default function MembershipPage() {
     }
   }, [selectedPlan]);
 
-  // Function to get plan price in number format
+  const handleContinue = async () => {
+    if (selectedPlan && selectedDuration) {
+      setIsProcessing(true);
+      try {
+        // Check if user is authenticated
+        const token = localStorage.getItem('access_token');
+        if (!token) {
+          // If not authenticated, show modal with option to login
+          setErrorMessage(t('membership.authenticationRequired'));
+          setShowErrorModal(true);
+          return;
+        }
+
+        // Store the selected plan and duration in localStorage for the checkout page
+        localStorage.setItem('selectedMembershipPlan', selectedPlan);
+        localStorage.setItem('selectedMembershipDuration', selectedDuration.toString());
+        localStorage.setItem('selectedMembershipPrice', calculateTotalPrice());
+
+        // Navigate to the checkout page
+        window.location.href = '/membership/checkout';
+      } catch (error) {
+        console.error('Error preparing checkout:', error);
+        setErrorMessage(t('membership.actionFailed'));
+        setShowErrorModal(true);
+      } finally {
+        setIsProcessing(false);
+      }
+    }
+  };
+
+  // Get plan price
   const getPlanPrice = (planId: string): number => {
     switch (planId) {
       case 'silver': return 89;
@@ -70,67 +102,65 @@ export default function MembershipPage() {
     return `SAR ${totalPrice.toFixed(2)}`;
   };
 
-  const handleContinue = async () => {
-    if (selectedPlan && selectedDuration) {
-      setIsProcessing(true);
-      try {
-        // Check if user is authenticated
-        const token = localStorage.getItem('access_token');
-        if (!token) {
-          // If not authenticated, show modal with option to login
-          setErrorMessage('Please sign in to purchase a membership.');
-          setShowErrorModal(true);
-          return;
-        }
+  // Memoize membership plans to avoid recalculating on every render and to only compute after i18n is loaded
+  const membershipPlans = useMemo(() => {
+    if (!isLoaded) return [];
 
-        // Store the selected plan and duration in localStorage for the checkout page
-        localStorage.setItem('selectedMembershipPlan', selectedPlan);
-        localStorage.setItem('selectedMembershipDuration', selectedDuration.toString());
-        localStorage.setItem('selectedMembershipPrice', calculateTotalPrice());
+    const formatPrice = (planId: string): string => {
+      const prices = { silver: 'SAR 89', gold: 'SAR 149', platinum: 'SAR 199' };
+      return prices[planId as keyof typeof prices] || '';
+    };
 
-        // Navigate to the checkout page
-        window.location.href = '/membership/checkout';
-      } catch (error) {
-        console.error('Error preparing checkout:', error);
-        setErrorMessage('An error occurred. Please try again.');
-        setShowErrorModal(true);
-      } finally {
-        setIsProcessing(false);
+    return [
+      {
+        id: 'silver',
+        name: t('membership.plans.silver'),
+        price: formatPrice('silver'),
+        benefits: [
+          t('membership.benefits.discountAll', { percentage: '10' }),
+          t('membership.benefits.priorityBooking'),
+          t('membership.benefits.freeCancellation'),
+          t('membership.benefits.basicAccess'),
+          t('membership.benefits.loyaltyMultiplier', { x: '1.2' })
+        ]
+      },
+      {
+        id: 'gold',
+        name: t('membership.plans.gold'),
+        price: formatPrice('gold'),
+        benefits: [
+          t('membership.benefits.discountAll', { percentage: '20' }),
+          t('membership.benefits.extendedCancellation'),
+          t('membership.benefits.extendedAccess'),
+          t('membership.benefits.complimentaryBasic'),
+          t('membership.benefits.loyaltyMultiplier', { x: '1.5' })
+        ]
+      },
+      {
+        id: 'platinum',
+        name: t('membership.plans.platinum'),
+        price: formatPrice('platinum'),
+        benefits: [
+          t('membership.benefits.discountAll', { percentage: '30' }),
+          t('membership.benefits.highestPriority'),
+          t('membership.benefits.anytimeCancellation'),
+          t('membership.benefits.premiumAccess'),
+          t('membership.benefits.complimentaryPremium'),
+          t('membership.benefits.quarterlyAssessments'),
+          t('membership.benefits.earlyAccess'),
+          t('membership.benefits.personalAdvisor'),
+          t('membership.benefits.loyaltyMultiplier', { x: '2' })
+        ]
       }
-    }
-  };
-
-  // Mock membership plans
-  const membershipPlans = [
-    {
-      id: 'silver',
-      name: 'Silver Plan',
-      price: 'SAR 89',
-      period: 'per month',
-      benefits: ['10% discount on ALL services', 'Standard priority booking', 'Free cancellation up to 4 hours', 'Basic service access', 'Loyalty points multiplier (1.2x)'],
-    },
-    {
-      id: 'gold',
-      name: 'Gold Plan',
-      price: 'SAR 149',
-      period: 'per month',
-      benefits: ['20% discount on ALL services', 'High priority booking', 'Free cancellation up to 2 hours', 'Extended service access', 'Loyalty points multiplier (1.5x)', 'Complimentary basic add-ons'],
-    },
-    {
-      id: 'platinum',
-      name: 'Platinum Plan',
-      price: 'SAR 199',
-      period: 'per month',
-      benefits: ['30% discount on ALL services', 'Highest priority booking', 'Free cancellation anytime', 'Premium service access', 'Loyalty points multiplier (2x)', 'Complimentary premium add-ons', 'Quarterly service assessments', 'Early access to new services', 'Personal service advisor'],
-    },
-  ];
+    ];
+  }, [isLoaded, t]);
 
   return (
     <LayoutWrapper>
       <div className="min-h-screen bg-gradient-to-b from-blue-50 via-white to-gray-50 pt-4">
         <div className="container mx-auto px-4">
-          <h1 className="text-2xl font-bold mb-2">Membership Plans</h1>
-          <p className="text-gray-600 mb-6">Choose a plan that works best for you</p>
+          <h1 className="text-2xl font-bold mb-2">{t('membership.title')}</h1>
+          <p className="text-gray-600 mb-6">{t('membership.subtitle')}</p>
 
           <div className="flex overflow-x-auto space-x-4 pb-4 hide-scrollbar -mx-4 px-4">
             {membershipPlans.map((plan) => (
@@ -149,12 +179,12 @@ export default function MembershipPage() {
                     <h3 className={`font-bold text-lg ${
                       selectedPlan === plan.id ? 'text-white' : 'text-primary'
                     }`}>
-                      {plan.name.replace(' Member', '')}
+                      {plan.name}
                     </h3>
                     <div className={`${
                       selectedPlan === plan.id ? 'bg-white text-primary' : 'bg-secondary text-primary'
                     } px-2 py-1 rounded-full text-xs font-bold`}>
-                      {plan.price}/{plan.period}
+                      {plan.price}{t('membership.perMonth')}
                     </div>
                   </div>
 
@@ -175,57 +205,17 @@ export default function MembershipPage() {
                     <h4 className={`text-sm font-semibold ${
                       selectedPlan === plan.id ? 'text-white' : 'text-gray-700'
                     }`}>
-                      Included Benefits:
+                      {t('membership.includedBenefits')}
                     </h4>
                     <ul className="mt-1 space-y-1">
-                      {plan.id === 'silver' && (
-                        <>
-                          <li className={`text-xs flex items-center ${
-                            selectedPlan === plan.id ? 'text-white' : 'text-gray-600'
-                          }`}>
-                            <span className="mr-1">•</span>
-                            10% discount on all services
-                          </li>
-                          <li className={`text-xs flex items-center ${
-                            selectedPlan === plan.id ? 'text-white' : 'text-gray-600'
-                          }`}>
-                            <span className="mr-1">•</span>
-                            Standard priority booking
-                          </li>
-                        </>
-                      )}
-                      {plan.id === 'gold' && (
-                        <>
-                          <li className={`text-xs flex items-center ${
-                            selectedPlan === plan.id ? 'text-white' : 'text-gray-600'
-                          }`}>
-                            <span className="mr-1">•</span>
-                            20% discount on all services
-                          </li>
-                          <li className={`text-xs flex items-center ${
-                            selectedPlan === plan.id ? 'text-white' : 'text-gray-600'
-                          }`}>
-                            <span className="mr-1">•</span>
-                            High priority booking
-                          </li>
-                        </>
-                      )}
-                      {plan.id === 'platinum' && (
-                        <>
-                          <li className={`text-xs flex items-center ${
-                            selectedPlan === plan.id ? 'text-white' : 'text-gray-600'
-                          }`}>
-                            <span className="mr-1">•</span>
-                            30% discount on all services
-                          </li>
-                          <li className={`text-xs flex items-center ${
-                            selectedPlan === plan.id ? 'text-white' : 'text-gray-600'
-                          }`}>
-                            <span className="mr-1">•</span>
-                            Highest priority booking
-                          </li>
-                        </>
-                      )}
+                      {plan.benefits.map((benefit, idx) => (
+                        <li key={idx} className={`text-xs flex items-center ${
+                          selectedPlan === plan.id ? 'text-white' : 'text-gray-600'
+                        }`}>
+                          <span className="mr-1">•</span>
+                          {benefit}
+                        </li>
+                      ))}
                     </ul>
                   </div>
 
@@ -236,7 +226,7 @@ export default function MembershipPage() {
 
           {/* Subscription Duration Card */}
           <div className="fixed bottom-20 left-4 right-4 z-40 bg-gradient-to-br from-primary/10 to-secondary/10 rounded-2xl shadow-xl p-5 border-2 border-primary/20">
-            <h3 className="text-base font-bold text-center mb-4 text-gray-900">Select Duration</h3>
+            <h3 className="text-base font-bold text-center mb-4 text-gray-900">{t('membership.selectDuration')}</h3>
 
             <div className="space-y-2 mb-4">
               <div
@@ -248,7 +238,7 @@ export default function MembershipPage() {
                 onClick={() => setSelectedDuration(1)}
               >
                 <div>
-                  <p className="text-sm font-bold">1 Month</p>
+                  <p className="text-sm font-bold">{t('membership.months.1')}</p>
                 </div>
                 <div className="flex items-center">
                   <span className={`${selectedDuration === 1 ? 'text-white' : 'text-primary'} font-bold text-sm`}>100%</span>
@@ -264,8 +254,8 @@ export default function MembershipPage() {
                 onClick={() => setSelectedDuration(3)}
               >
                 <div>
-                  <p className="text-sm font-bold">3 Months</p>
-                  <p className={`text-xs ${selectedDuration === 3 ? 'text-white' : 'text-gray-600'}`}>Save 10%</p>
+                  <p className="text-sm font-bold">{t('membership.months.3')}</p>
+                  <p className={`text-xs ${selectedDuration === 3 ? 'text-white' : 'text-gray-600'}`}>{t('membership.save', { percentage: '10' })}</p>
                 </div>
                 <div className="flex items-center">
                   <span className={`${selectedDuration === 3 ? 'text-white' : 'text-primary'} font-bold text-sm`}>90%</span>
@@ -282,12 +272,12 @@ export default function MembershipPage() {
                 onClick={() => setSelectedDuration(6)}
               >
                 <div>
-                  <p className="text-sm font-bold">6 Months</p>
-                  <p className={`text-xs ${selectedDuration === 6 ? 'text-white' : 'text-gray-600'}`}>Best Value!</p>
+                  <p className="text-sm font-bold">{t('membership.months.6')}</p>
+                  <p className={`text-xs ${selectedDuration === 6 ? 'text-white' : 'text-gray-600'}`}>{t('membership.bestValue')}</p>
                 </div>
                 <div className="flex items-center">
                   <span className={`${selectedDuration === 6 ? 'text-white' : 'text-primary'} font-bold text-sm`}>80%</span>
-                  <span className={`ml-1 ${selectedDuration === 6 ? 'text-white' : 'text-green-600'} text-xs font-bold`}>✓ Save 20%</span>
+                  <span className={`ml-1 ${selectedDuration === 6 ? 'text-white' : 'text-green-600'} text-xs font-bold`}>✓ {t('membership.save', { percentage: '20' })}</span>
                 </div>
               </div>
             </div>
@@ -302,11 +292,11 @@ export default function MembershipPage() {
                 disabled={!selectedPlan || !selectedDuration || isProcessing}
                 onClick={handleContinue}
               >
-                {isProcessing ? 'Processing...' : 'Continue'}
+                {isProcessing ? t('membership.processing') : t('membership.continue')}
               </button>
               {selectedPlan && selectedDuration && (
                 <div className="text-right min-w-[100px]">
-                  <p className="text-sm text-gray-600">Total</p>
+                  <p className="text-sm text-gray-600">{t('membership.total')}</p>
                   <p className="font-bold text-primary">{calculateTotalPrice()}</p>
                 </div>
               )}
@@ -325,7 +315,7 @@ export default function MembershipPage() {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                 </svg>
               </div>
-              <h2 className="text-xl font-bold text-gray-900 mb-2">Payment Successful!</h2>
+              <h2 className="text-xl font-bold text-gray-900 mb-2">{t('membership.paymentSuccessful')}</h2>
               <p className="text-gray-600 mb-6">{successMessage}</p>
               <button
                 onClick={() => {
@@ -335,7 +325,7 @@ export default function MembershipPage() {
                 }}
                 className="w-full bg-primary text-white py-3 px-4 rounded-xl font-medium hover:bg-secondary transition-colors"
               >
-                View Profile
+                {t('membership.viewProfile')}
               </button>
             </div>
           </div>
@@ -352,7 +342,7 @@ export default function MembershipPage() {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                 </svg>
               </div>
-              <h2 className="text-xl font-bold text-gray-900 mb-2">{errorMessage.includes('sign in') ? 'Authentication Required' : 'Action Failed'}</h2>
+              <h2 className="text-xl font-bold text-gray-900 mb-2">{errorMessage.includes('sign in') ? t('membership.authenticationRequired') : t('membership.actionFailed')}</h2>
               <p className="text-gray-600 mb-6">{errorMessage}</p>
               <div className="flex flex-col space-y-3">
                 <button
@@ -364,7 +354,7 @@ export default function MembershipPage() {
                   }}
                   className="w-full bg-primary text-white py-3 px-4 rounded-xl font-medium hover:bg-secondary transition-colors"
                 >
-                  {errorMessage.includes('sign in') ? 'Sign In' : 'Try Again'}
+                  {errorMessage.includes('sign in') ? t('membership.signIn') : t('membership.tryAgain')}
                 </button>
                 {errorMessage.includes('sign in') && (
                   <button
@@ -374,7 +364,7 @@ export default function MembershipPage() {
                     }}
                     className="w-full bg-white text-primary py-3 px-4 rounded-xl font-medium border border-gray-300 hover:bg-gray-50 hover:text-primary transition-colors"
                   >
-                    Create Account
+                    {t('membership.createAccount')}
                   </button>
                 )}
               </div>

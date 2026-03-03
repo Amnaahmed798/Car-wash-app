@@ -5,6 +5,7 @@ import Link from 'next/link';
 import LayoutWrapper from '../components/layout/layout-wrapper';
 import { Booking } from '@/lib/types';
 import { useFeedback } from '../context/feedback-context';
+import { useI18n } from '@/lib/i18n';
 
 interface BookingWithService extends Booking {
   service: string;
@@ -13,6 +14,7 @@ interface BookingWithService extends Booking {
 }
 
 export default function BookingsPage() {
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<'upcoming' | 'past'>('upcoming');
   const [bookings, setBookings] = useState<BookingWithService[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -99,7 +101,7 @@ export default function BookingsPage() {
 
   // Function to cancel a booking
   const handleCancelBooking = async (bookingId: string) => {
-    if (!window.confirm('Are you sure you want to cancel this booking?')) {
+    if (!window.confirm(t('common.confirmCancel'))) {
       return;
     }
 
@@ -129,10 +131,10 @@ export default function BookingsPage() {
         prevBookings.filter(booking => booking.id !== bookingId)
       );
 
-      alert('Booking cancelled successfully');
+      alert(t('common.cancelSuccess'));
     } catch (error) {
       console.error('Error cancelling booking:', error);
-      alert(`Failed to cancel booking: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      alert(`${t('common.cancelFailed')}: ${error instanceof Error ? error.message : 'Unknown error'}`);
     } finally {
       setCancelingBookingId(null);
     }
@@ -252,7 +254,7 @@ export default function BookingsPage() {
     <LayoutWrapper>
       <div className="min-h-screen bg-gradient-to-b from-blue-50 via-white to-gray-50 pt-4">
         <div className="container mx-auto px-4">
-          <h1 className="text-2xl font-bold mb-6">My Bookings</h1>
+          <h1 className="text-2xl font-bold mb-6">{t('common.myBookings')}</h1>
 
           {/* Centered toggle tab selector */}
           <div className="flex justify-center mb-6">
@@ -265,7 +267,7 @@ export default function BookingsPage() {
                 }`}
                 onClick={() => setActiveTab('upcoming')}
               >
-                Upcoming
+                {t('common.upcoming')}
               </button>
               <button
                 className={`px-6 py-3 rounded-full font-bold text-base transition-colors ${
@@ -275,7 +277,7 @@ export default function BookingsPage() {
                 }`}
                 onClick={() => setActiveTab('past')}
               >
-                Past
+                {t('common.past')}
               </button>
             </div>
           </div>

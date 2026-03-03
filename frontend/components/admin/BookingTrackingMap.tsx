@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import dynamic from 'next/dynamic';
 import { Loader2 } from 'lucide-react';
+import api from '@/lib/api-client';
 
 // Dynamically import Leaflet components to avoid SSR issues
 const MapContainer = dynamic(
@@ -27,17 +28,6 @@ const Polyline = dynamic(
   { ssr: false }
 );
 
-import 'leaflet/dist/leaflet.css';
-import L from 'leaflet';
-
-// Fix default marker icons for Leaflet v1.9+
-delete (L.Icon.Default.prototype as any)._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-  iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-  shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
-});
-
 interface WasherTracking {
   washer_id: string;
   full_name: string;
@@ -59,7 +49,7 @@ interface BookingLocation {
   latitude?: number;
   longitude?: number;
   service_type: string;
-  status: string;
+  status?: string;
 }
 
 interface TrackingData {
@@ -82,7 +72,13 @@ const BookingTrackingMap = ({ bookingId, className = '' }: BookingTrackingMapPro
   const [routePaths, setRoutePaths] = useState<{ [key: string]: [number, number][] }>({});
   const [routeLoading, setRouteLoading] = useState<{ [washerId: string]: boolean }>({});
   const [routeProgress, setRouteProgress] = useState<{ [washerId: string]: number }>({});
-  const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
+  const trackingDataRef = useRef<TrackingData | null>(null);
+
+  // Keep ref in sync with state
+  useEffect(() => {
+    trackingDataRef.current = trackingData;
+  }, [trackingData]);
 
   // Load Leaflet on mount
   useEffect(() => {
@@ -110,31 +106,17 @@ const BookingTrackingMap = ({ bookingId, className = '' }: BookingTrackingMapPro
     });
   }, []);
 
-  // Fetch tracking data
+  // Fetch tracking data via REST (initial load)
   const fetchTrackingData = useCallback(async () => {
     try {
-      const token = localStorage.getItem('access_token');
-      const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
+      const response = await api.get(`/bookings/${bookingId}/tracking`);
 
-      const response = await fetch(
-        `${apiBaseUrl}/bookings/${bookingId}/tracking`,
-        {
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': token ? `Bearer ${token}` : '',
-          },
-        }
-      );
-
-      if (!response.ok) {
-        if (response.status === 404) {
-          setError('Booking not found');
-          return;
-        }
-        throw new Error('Failed to fetch tracking data');
+      if (response.status === 404) {
+        setError('Booking not found');
+        return;
       }
 
-      const data = await response.json();
+      const data = response.data;
       if (data.status === 'success') {
         setTrackingData(data.data);
         setLastUpdated(new Date());
@@ -143,25 +125,150 @@ const BookingTrackingMap = ({ bookingId, className = '' }: BookingTrackingMapPro
     } catch (err: any) {
       console.error('Error fetching tracking data:', err);
       setError(err.message || 'Failed to load tracking data');
+      if (err.response?.status === 401) {
+        console.log('[fetchTrackingData] Auth error, redirecting to login');
+        window.location.href = '/login';
+      }
     } finally {
       setLoading(false);
     }
   }, [bookingId]);
 
-  // Start polling when component mounts
+  // WebSocket connection for real-time tracking
+  const connectWebSocket = useCallback(() => {
+    // Get token from localStorage
+    const token = localStorage.getItem('access_token');
+    
+    if (!token) {
+      console.log('[BookingTrackingMap] No token, redirecting to login');
+      window.location.href = '/login';
+      return;
+    }
+
+    const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
+    const wsBaseUrl = apiBaseUrl.replace('http', 'ws');
+    const wsUrl = `${wsBaseUrl}/ws/tracking?token=${token}`;
+
+    const ws = new WebSocket(wsUrl);
+
+    ws.onopen = () => {
+      console.log('WebSocket connected for tracking');
+    };
+
+    ws.onmessage = (event) => {
+      try {
+        const message = JSON.parse(event.data);
+
+        if (message.type === 'initial') {
+          // Initial data load from WebSocket
+          const data = message.data;
+          if (bookingId && data.length > 0) {
+            // Filter washers for this booking
+            const bookingWashers = data.filter((item: any) => item.booking_id === bookingId);
+            const washers = bookingWashers.map((item: any) => ({
+              washer_id: item.washer_id,
+              full_name: item.full_name,
+              phone_number: item.phone_number,
+              profile_picture: item.profile_picture,
+              latitude: item.current_latitude,
+              longitude: item.current_longitude,
+              status: item.status,
+              assigned_at: new Date().toISOString(),
+              confirmed_at: new Date().toISOString(),
+              estimated_duration_minutes: 60,
+              deadline: item.last_updated,
+              time_remaining_minutes: 60,
+            }));
+
+            if (washers.length > 0) {
+              const bookingLocation: BookingLocation = {
+                id: bookingId,
+                location: bookingWashers[0].booking_location || 'Unknown',
+                latitude: bookingWashers[0].booking_latitude,
+                longitude: bookingWashers[0].booking_longitude,
+                service_type: 'Car Wash',
+                status: bookingWashers[0].booking_status || 'ON_THE_WAY',
+              };
+              setTrackingData({ washers, booking: bookingLocation });
+              setLastUpdated(new Date());
+              setError(null);
+            }
+          }
+        } else if (message.type === 'location_update') {
+          // Real-time location update
+          if (message.booking_id === bookingId) {
+            const currentTrackingData = trackingDataRef.current;
+            if (currentTrackingData) {
+              const updatedWashers = currentTrackingData.washers.map(washer => {
+                if (washer.washer_id === message.washer_id) {
+                  return {
+                    ...washer,
+                    latitude: message.current_latitude,
+                    longitude: message.current_longitude,
+                    status: message.status,
+                    deadline: message.last_updated,
+                  };
+                }
+                return washer;
+              });
+              setTrackingData(prev => prev ? { ...prev, washers: updatedWashers } : prev);
+              setLastUpdated(new Date());
+            }
+          }
+        } else if (message.type === 'status_update') {
+          // Real-time status change update
+          if (message.booking_id === bookingId) {
+            const currentTrackingData = trackingDataRef.current;
+            if (currentTrackingData) {
+              const updatedWashers = currentTrackingData.washers.map(washer => {
+                if (washer.washer_id === message.washer_id) {
+                  return {
+                    ...washer,
+                    status: message.status,
+                    deadline: message.last_updated,
+                  };
+                }
+                return washer;
+              });
+              setTrackingData(prev => prev ? { ...prev, washers: updatedWashers } : prev);
+              setLastUpdated(new Date());
+            }
+          }
+        } else if (message.type === 'pong') {
+          // Keepalive
+        }
+      } catch (err) {
+        console.error('Failed to parse WebSocket message:', err);
+      }
+    };
+
+    ws.onerror = (error) => {
+      console.error('WebSocket error:', error);
+      console.error('WebSocket readyState:', ws.readyState);
+      console.error('WebSocket url:', ws.url);
+      setError('WebSocket connection error. Some features may be limited.');
+    };
+
+    ws.onclose = () => {
+      console.log('WebSocket closed, reconnecting...');
+      // Reconnect after 5 seconds
+      setTimeout(connectWebSocket, 5000);
+    };
+
+    return ws;
+  }, [bookingId]);
+
+  // Start WebSocket connection
   useEffect(() => {
     if (bookingId) {
-      fetchTrackingData();
-      // Poll every 10 seconds
-      pollIntervalRef.current = setInterval(fetchTrackingData, 10000);
+      fetchTrackingData(); // Initial fetch via REST
+      const ws = connectWebSocket();
 
       return () => {
-        if (pollIntervalRef.current) {
-          clearInterval(pollIntervalRef.current);
-        }
+        ws.close();
       };
     }
-  }, [bookingId, fetchTrackingData]);
+  }, [bookingId, fetchTrackingData, connectWebSocket]);
 
   // Fetch road routes from OSRM via backend proxy for ON_THE_WAY washers (curved path)
   useEffect(() => {
@@ -172,6 +279,8 @@ const BookingTrackingMap = ({ bookingId, className = '' }: BookingTrackingMapPro
         if (
           washer.latitude &&
           washer.longitude &&
+          trackingData.booking.latitude &&
+          trackingData.booking.longitude &&
           washer.status.toUpperCase() === 'ON_THE_WAY'
         ) {
           const cacheKey = `${washer.latitude},${washer.longitude},${trackingData.booking.latitude},${trackingData.booking.longitude}`;
@@ -407,7 +516,7 @@ const BookingTrackingMap = ({ bookingId, className = '' }: BookingTrackingMapPro
   }
 
   // If booking doesn't have tracking-capable status, show message
-  if (trackingData && !['ASSIGNED', 'ACCEPTED', 'TEAM_FORMED', 'ON_THE_WAY', 'START_SERVICE'].includes(trackingData.booking.status.toUpperCase())) {
+  if (trackingData && !['ASSIGNED', 'ACCEPTED', 'TEAM_FORMED', 'ON_THE_WAY', 'START_SERVICE', 'IN_PROGRESS'].includes((trackingData.booking.status || '').toUpperCase())) {
     return (
       <div className={`h-[400px] w-full rounded-lg overflow-hidden border ${className}`}>
         <NoTrackingMessage />

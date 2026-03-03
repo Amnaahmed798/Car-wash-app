@@ -1,25 +1,56 @@
-from fastapi import APIRouter, HTTPException, Depends, UploadFile, File
+from fastapi import APIRouter, HTTPException, Depends, UploadFile, File, WebSocket, WebSocketDisconnect
 from typing import List, Optional
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from sqlmodel import Session, select
 from pydantic import BaseModel
 import uuid
 import logging
 import os
 import shutil
+import json
+import asyncio
 from pathlib import Path
 from ...database import get_session
 from ...models.auth_models import User, UserRead, UserRole
 from ...models.auth_models import Booking, BookingStatus
 from ...models.booking_assignment import BookingAssignment, BookingAssignmentStatus
 from ...models.washer_models import BookingRead
-from ...auth.jwt import get_current_user
+from ...auth.jwt import get_current_user, decode_jwt_token
 from ...services.washer_service import WasherService
 from ...services.geocoding_service import GeocodingService
+from .websocket_manager import manager as admin_manager
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+class WasherConnectionManager:
+    """Manages WebSocket connections for washers"""
+
+    def __init__(self):
+        self.active_connections: dict[str, WebSocket] = {}
+
+    async def connect(self, websocket: WebSocket, washer_id: str):
+        await websocket.accept()
+        self.active_connections[washer_id] = websocket
+        logger.info(f"Washer WebSocket connected: {washer_id}")
+
+    def disconnect(self, washer_id: str):
+        if washer_id in self.active_connections:
+            del self.active_connections[washer_id]
+            logger.info(f"Washer WebSocket disconnected: {washer_id}")
+
+    async def send_to_washer(self, washer_id: str, message: dict):
+        """Send message to a specific washer"""
+        if washer_id in self.active_connections:
+            try:
+                await self.active_connections[washer_id].send_json(message)
+            except Exception as e:
+                logger.error(f"Error sending to washer {washer_id}: {e}")
+
+
+washer_manager = WasherConnectionManager()
 
 @router.get("/washer/dashboard")
 async def get_washer_dashboard(
@@ -169,6 +200,23 @@ async def get_washer_bookings(
                 if not location and hasattr(booking, 'address'):
                     location = getattr(booking, 'address', '') or ""
 
+            # Calculate deadline and time remaining from the assignment for this washer
+            deadline = None
+            time_remaining_minutes = None
+            estimated_duration_minutes = None
+            # Find this washer's assignment for this booking
+            washer_assignment = next((a for a in all_assignments if a.washer_id == current_user.id), None)
+            if washer_assignment and washer_assignment.estimated_duration_minutes and washer_assignment.assigned_at:
+                estimated_duration_minutes = washer_assignment.estimated_duration_minutes
+                deadline = washer_assignment.assigned_at + timedelta(minutes=estimated_duration_minutes)
+                # Calculate time remaining until deadline
+                now = datetime.utcnow()
+                if now < deadline:
+                    time_remaining = deadline - now
+                    time_remaining_minutes = int(time_remaining.total_seconds() / 60)
+                else:
+                    time_remaining_minutes = 0  # Deadline passed
+
             booking_dict = BookingRead(
                 id=booking.id,
                 customer_id=booking.customer_id,
@@ -200,6 +248,10 @@ async def get_washer_bookings(
                 'confirmed_count': confirmed_count,
                 'is_fully_confirmed': confirmed_count >= total_required
             }
+            # Add deadline and time remaining for time tracking
+            booking_dict_dict['deadline'] = deadline.isoformat() if deadline else None
+            booking_dict_dict['time_remaining_minutes'] = time_remaining_minutes
+            booking_dict_dict['estimated_duration_minutes'] = estimated_duration_minutes
 
             bookings_data.append(booking_dict_dict)
 
@@ -234,18 +286,23 @@ async def update_booking_status(
         except ValueError:
             raise HTTPException(status_code=400, detail="Invalid booking ID format")
 
-        # Get the booking
+        # Get the booking WITH assignments joined to avoid N+1 queries
+        from sqlmodel import select
+        from ...models.auth_models import Booking, BookingStatus, User
+        from ...models.booking_assignment import BookingAssignment, BookingAssignmentStatus
+
         booking = session.get(Booking, booking_uuid)
         if not booking:
             raise HTTPException(status_code=404, detail="Booking not found")
 
-        # Find the assignment for this washer and booking
-        assignment_query = select(BookingAssignment).where(
+        # Pre-fetch assignments for this booking in a single query
+        assignments_query = select(BookingAssignment).where(
             BookingAssignment.booking_id == booking.id
-        ).where(
-            BookingAssignment.washer_id == current_user.id
         )
-        assignment = session.exec(assignment_query).first()
+        all_assignments = session.exec(assignments_query).all()
+
+        # Find the assignment for THIS washer
+        assignment = next((a for a in all_assignments if a.washer_id == current_user.id), None)
 
         if not assignment:
             raise HTTPException(status_code=403, detail="Access denied: This booking is not assigned to you")
@@ -263,55 +320,62 @@ async def update_booking_status(
             assignment.status = BookingAssignmentStatus.CONFIRMED
             assignment.updated_at = datetime.utcnow()
             session.add(assignment)
-            session.commit()
-            session.refresh(assignment)
 
-            # Check if all required washers have accepted (all assignments CONFIRMED)
-            all_assignments_query = select(BookingAssignment).where(
-                BookingAssignment.booking_id == booking.id
-            )
-            all_assignments = session.exec(all_assignments_query).all()
-
-            # Count confirmed assignments
+            # Count confirmed assignments from pre-fetched list
             confirmed_count = sum(1 for a in all_assignments if a.status == BookingAssignmentStatus.CONFIRMED)
             required_washers = booking.team_size or 1
 
             # Update booking status based on confirmation progress
             if confirmed_count >= required_washers:
-                # All required washers have accepted -> TEAM_FORMED
                 booking.status = BookingStatus.TEAM_FORMED
-                booking.accepted_at = datetime.utcnow()  # Mark when team was fully formed
+                booking.accepted_at = datetime.utcnow()
             else:
-                # Some washers still need to accept -> ACCEPTED (partial acceptance)
                 booking.status = BookingStatus.ACCEPTED
-                # Don't set accepted_at yet - that's for when team is fully formed
 
             booking.updated_at = datetime.utcnow()
             session.add(booking)
+
+            # Commit both assignment and booking together (single transaction)
             session.commit()
-            session.refresh(booking)
 
-            # Update washer's location to match the booking service location
-            # This allows the map to show the washer at the job location
-            try:
-                washer = session.get(User, current_user.id)
-                if washer and booking.latitude and booking.longitude:
-                    washer.latitude = booking.latitude
-                    washer.longitude = booking.longitude
-                    washer.updated_at = datetime.utcnow()
-                    session.add(washer)
-                    session.commit()
-                    session.refresh(washer)
-            except Exception as e:
-                logger.warning(f"Failed to update washer location: {str(e)}")
-                # Don't fail the whole operation if location update fails
-                pass
+            # Broadcast asynchronously (don't await to avoid blocking response)
+            if booking.status in [BookingStatus.ON_THE_WAY, BookingStatus.IN_PROGRESS, BookingStatus.COMPLETED, BookingStatus.TEAM_FORMED]:
+                try:
+                    from .admin_washers_tracking import broadcast_status_update
+                    # Fire and forget - don't await
+                    asyncio.create_task(broadcast_status_update(str(booking.id), str(current_user.id), booking.status.value, session))
+                except Exception as e:
+                    logger.warning(f"Could not broadcast status update: {e}")
 
-            # Return updated booking
-            return await get_washer_bookings_from_booking(booking, current_user.id, session)
+            # Update washer location in background (don't block response)
+            if booking.latitude and booking.longitude:
+                try:
+                    washer = session.get(User, current_user.id)
+                    if washer:
+                        washer.latitude = booking.latitude
+                        washer.longitude = booking.longitude
+                        washer.updated_at = datetime.utcnow()
+                        session.add(washer)
+                        session.commit()
+                except Exception as e:
+                    logger.warning(f"Failed to update washer location: {str(e)}")
+
+            # Return updated booking WITHOUT calling the expensive helper
+            # Just return minimal data needed by frontend
+            return {
+                "status": "success",
+                "message": "Booking accepted successfully",
+                "booking": {
+                    "id": str(booking.id),
+                    "status": booking.status.value if hasattr(booking.status, 'value') else booking.status,
+                    "assigned_at": booking.assigned_at.isoformat() if booking.assigned_at else None,
+                    "accepted_at": booking.accepted_at.isoformat() if booking.accepted_at else None,
+                    "completed_at": booking.completed_at.isoformat() if booking.completed_at else None,
+                    "updated_at": booking.updated_at.isoformat() if booking.updated_at else None,
+                }
+            }
         else:
-            # For other status transitions, allow direct booking update (ON_THE_WAY, etc.)
-            # Validate status transition
+            # For other status transitions (ON_THE_WAY, IN_PROGRESS, COMPLETED)
             try:
                 new_status = BookingStatus(new_status_str)
             except ValueError:
@@ -326,8 +390,8 @@ async def update_booking_status(
                 BookingStatus.PENDING: [BookingStatus.CANCELLED],
                 BookingStatus.ASSIGNED: [BookingStatus.CANCELLED],
                 BookingStatus.TEAM_FORMED: [BookingStatus.ON_THE_WAY, BookingStatus.CANCELLED],
-                BookingStatus.ON_THE_WAY: [BookingStatus.IN_PROGRESS, BookingStatus.CANCELLED],
                 BookingStatus.ACCEPTED: [BookingStatus.IN_PROGRESS, BookingStatus.CANCELLED],
+                BookingStatus.ON_THE_WAY: [BookingStatus.IN_PROGRESS, BookingStatus.CANCELLED],
                 BookingStatus.IN_PROGRESS: [BookingStatus.COMPLETED, BookingStatus.CANCELLED],
                 BookingStatus.COMPLETED: [],
                 BookingStatus.CANCELLED: []
@@ -353,32 +417,60 @@ async def update_booking_status(
 
             booking.updated_at = datetime.utcnow()
             session.add(booking)
-            session.commit()
-            session.refresh(booking)
 
-            # For ON_THE_WAY status, also update washer location to booking location if not already set
-            # (should already be set from ACCEPTED transition, but this ensures consistency)
-            if new_status == BookingStatus.ON_THE_WAY:
-                try:
+            # Update assignment status if needed (using pre-fetched assignment)
+            if new_status in [BookingStatus.ON_THE_WAY, BookingStatus.IN_PROGRESS, BookingStatus.COMPLETED] and assignment:
+                if new_status == BookingStatus.ON_THE_WAY:
+                    assignment.status = BookingAssignmentStatus.ON_THE_WAY
+                    assignment.started_at = datetime.utcnow()  # Set timer start when washer begins
+                elif new_status == BookingStatus.IN_PROGRESS:
+                    assignment.status = BookingAssignmentStatus.IN_PROGRESS
+                elif new_status == BookingStatus.COMPLETED:
+                    assignment.status = BookingAssignmentStatus.COMPLETED
+                assignment.updated_at = datetime.utcnow()
+                session.add(assignment)
+
+            # Update washer location if needed
+            if new_status in [BookingStatus.ON_THE_WAY, BookingStatus.IN_PROGRESS, BookingStatus.COMPLETED]:
+                if booking.latitude and booking.longitude:
                     washer = session.get(User, current_user.id)
-                    if washer and booking.latitude and booking.longitude:
-                        # Only update if coordinates differ
-                        if washer.latitude != booking.latitude or washer.longitude != booking.longitude:
-                            washer.latitude = booking.latitude
-                            washer.longitude = booking.longitude
-                            washer.updated_at = datetime.utcnow()
-                            session.add(washer)
-                            session.commit()
-                            session.refresh(washer)
-                except Exception as e:
-                    logger.warning(f"Failed to update washer location: {str(e)}")
-                    pass
+                    if washer and (washer.latitude != booking.latitude or washer.longitude != booking.longitude):
+                        washer.latitude = booking.latitude
+                        washer.longitude = booking.longitude
+                        washer.updated_at = datetime.utcnow()
+                        session.add(washer)
 
-            return await get_washer_bookings_from_booking(booking, current_user.id, session)
+            # Single commit for all changes
+            session.commit()
+
+            # Broadcast asynchronously (don't await)
+            if booking.status in [BookingStatus.ON_THE_WAY, BookingStatus.IN_PROGRESS, BookingStatus.COMPLETED]:
+                try:
+                    from .admin_washers_tracking import broadcast_status_update
+                    asyncio.create_task(broadcast_status_update(str(booking.id), str(current_user.id), booking.status.value, session))
+                except Exception as e:
+                    logger.warning(f"Could not broadcast status update: {e}")
+
+            # Return minimal booking data (no expensive helper call)
+            return {
+                "status": "success",
+                "message": f"Booking status updated to {new_status.value}",
+                "booking": {
+                    "id": str(booking.id),
+                    "status": booking.status.value,
+                    "assigned_at": booking.assigned_at.isoformat() if booking.assigned_at else None,
+                    "accepted_at": booking.accepted_at.isoformat() if booking.accepted_at else None,
+                    "completed_at": booking.completed_at.isoformat() if booking.completed_at else None,
+                    "updated_at": booking.updated_at.isoformat() if booking.updated_at else None,
+                }
+            }
 
     except HTTPException:
         raise
     except Exception as e:
+        import traceback
+        logger.error(f"Failed to update booking status: {e}")
+        logger.error(f"Traceback: {traceback.format_exc()}")
         session.rollback()
         raise HTTPException(status_code=500, detail=f"Failed to update booking status: {str(e)}")
 
@@ -690,6 +782,14 @@ async def update_washer_profile(
         session.commit()
         session.refresh(washer)
 
+        # Broadcast location update to admin tracking (if location was updated)
+        if profile_update.get('latitude') or profile_update.get('longitude'):
+            try:
+                from .admin_washers_tracking import broadcast_location_update
+                await broadcast_location_update(str(washer.id), session)
+            except Exception as e:
+                logger.warning(f"Could not broadcast location update: {e}")
+
         # Return updated profile
         profile_data = {
             "id": washer.id,
@@ -744,13 +844,22 @@ async def update_washer_availability(
         if not isinstance(is_online, bool):
             raise HTTPException(status_code=400, detail="is_online must be a boolean")
 
-        # In this implementation, we'll just return the availability status
-        # In a real system, you might want to store this in the database
-        # or use a separate table to track washer availability
+        # Get the washer user from database
+        from ...models.auth_models import User
+        washer = session.get(User, current_user.id)
+        if not washer:
+            raise HTTPException(status_code=404, detail="Washer not found")
+
+        # Update the is_online status in the database
+        washer.is_online = is_online
+        washer.updated_at = datetime.utcnow()
+        session.add(washer)
+        session.commit()
+        session.refresh(washer)
 
         availability_data = {
             "is_online": is_online,
-            "last_updated": datetime.utcnow(),
+            "last_updated": washer.updated_at.isoformat(),
             "reason": reason
         }
 
@@ -761,6 +870,8 @@ async def update_washer_availability(
     except HTTPException:
         raise
     except Exception as e:
+        import traceback
+        logger.error(f"Error updating availability for user {current_user.id}: {str(e)}\n{traceback.format_exc()}")
         raise HTTPException(status_code=500, detail=f"Failed to update availability: {str(e)}")
 
 
@@ -860,3 +971,134 @@ async def update_washer_location(
     except Exception as e:
         logger.error(f"Error updating washer location: {str(e)}")
         raise HTTPException(status_code=500, detail=f"Failed to update location: {str(e)}")
+
+
+@router.websocket("/ws/washer")
+async def washer_websocket(websocket: WebSocket):
+    """
+    WebSocket endpoint for washers to receive real-time updates.
+    Sends notifications for new assignments, status changes, etc.
+    Washers can also send location updates through this connection.
+    """
+    try:
+        # Authenticate via query parameter (token)
+        token = websocket.query_params.get('token')
+        if not token:
+            await websocket.close(code=4001, reason='Missing authentication token')
+            return
+
+        # Decode token to get user ID
+        try:
+            payload = decode_jwt_token(token)
+            user_id = payload.get('sub')
+            if not user_id:
+                await websocket.close(code=4002, reason='Invalid token')
+                return
+        except Exception as e:
+            logger.error(f"WebSocket auth error: {e}")
+            await websocket.close(code=4002, reason='Invalid token')
+            return
+
+        await washer_manager.connect(websocket, user_id)
+        logger.info(f"[DEBUG] Washer connected, user_id={user_id}")
+
+        # Send initial connection success
+        await websocket.send_json({
+            "type": "connected",
+            "message": "WebSocket connected successfully",
+            "user_id": user_id
+        })
+        logger.info(f"[DEBUG] Initial connected message sent")
+
+        # Handle incoming messages (location updates, etc.)
+        logger.info(f"[DEBUG] Entering receive loop for washer {user_id}")
+        while True:
+            logger.debug(f"[DEBUG] Waiting for message from washer {user_id}...")
+            data = await websocket.receive_text()
+            logger.info(f"[DEBUG] Received raw data: {data[:200]}")
+            try:
+                logger.info(f"[DEBUG] Parsing as JSON...")
+                message = json.loads(data)
+
+                # Handle location update from washer
+                if message.get('type') == 'location_update':
+                    logger.info(f"[DEBUG] Received location_update message")
+                    latitude = message.get('latitude')
+                    longitude = message.get('longitude')
+                    logger.info(f"[DEBUG] Extracted coordinates: lat={latitude}, lon={longitude}")
+
+                    if latitude and longitude:
+                        logger.info(f"[DEBUG] Coordinates valid, updating database...")
+                        # Update washer's location in database
+                        gen = get_session()
+                        session = next(gen)
+                        try:
+                            washer = session.get(User, uuid.UUID(user_id))
+                            if washer:
+                                washer.latitude = latitude
+                                washer.longitude = longitude
+                                washer.updated_at = datetime.utcnow()
+                                session.add(washer)
+                                session.commit()
+                                session.refresh(washer)
+                                logger.info(f"[DEBUG] Database updated with new location: ({washer.latitude}, {washer.longitude})")
+
+                                # Broadcast to admin tracking
+                                try:
+                                    from .admin_washers_tracking import broadcast_location_update
+                                    await broadcast_location_update(user_id, session)
+                                    logger.info(f"[DEBUG] Broadcast sent to admin tracking")
+                                except Exception as e:
+                                    logger.warning(f"Could not broadcast location to admin: {e}")
+                        finally:
+                            session.close()
+
+                # Handle ping
+                elif data == "ping":
+                    await websocket.send_json({"type": "pong"})
+
+            except json.JSONDecodeError:
+                # Not JSON, treat as ping
+                if data == "ping":
+                    await websocket.send_json({"type": "pong"})
+
+    except WebSocketDisconnect:
+        if 'user_id' in locals():
+            washer_manager.disconnect(user_id)
+    except Exception as e:
+        logger.error(f"Washer WebSocket error: {e}")
+        if 'user_id' in locals():
+            washer_manager.disconnect(user_id)
+
+
+async def broadcast_assignment_to_washer(washer_id: str, booking_data: dict, session: Session = None):
+    """
+    Broadcast new assignment to a washer via WebSocket.
+    Called when admin assigns a booking to a washer.
+    """
+    try:
+        await washer_manager.send_to_washer(washer_id, {
+            "type": "new_assignment",
+            "data": booking_data,
+            "timestamp": datetime.utcnow().isoformat()
+        })
+        logger.info(f"Broadcasted new assignment to washer {washer_id}")
+    except Exception as e:
+        logger.error(f"Error broadcasting assignment to washer {washer_id}: {e}")
+
+
+async def broadcast_washer_status_change(washer_id: str, booking_id: str, status: str, session: Session = None):
+    """
+    Broadcast status change to a washer via WebSocket.
+    Called when booking status changes (e.g., assigned, accepted, team_formed, etc.)
+    """
+    try:
+        await washer_manager.send_to_washer(washer_id, {
+            "type": "status_change",
+            "booking_id": booking_id,
+            "status": status,
+            "timestamp": datetime.utcnow().isoformat()
+        })
+        logger.info(f"Broadcasted status change to washer {washer_id}: booking {booking_id} -> {status}")
+    except Exception as e:
+        logger.error(f"Error broadcasting status change to washer {washer_id}: {e}")

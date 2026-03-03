@@ -1,6 +1,8 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+export const dynamic = 'force-dynamic';
+
+import { useState, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import LayoutWrapper from '../../components/layout/layout-wrapper';
 import Link from 'next/link';
@@ -36,7 +38,8 @@ interface SelectedServiceData {
   selectedVehicleType: VehicleType;
 }
 
-export default function TimeSlotPage() {
+// Content component that uses useSearchParams
+function TimeSlotPageContent() {
   const searchParams = useSearchParams();
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [selectedTime, setSelectedTime] = useState<string>('');
@@ -45,39 +48,42 @@ export default function TimeSlotPage() {
   const [selectedLocation, setSelectedLocation] = useState<Location | null>(null);
 
   // Get service data and location from URL parameters (inherited from booking page)
-useEffect(() => {
-  if (!searchParams) return; // ✅ check for null
+  useEffect(() => {
+    if (!searchParams) return;
 
-  const selectedDataParam = searchParams.get('selectedData');
-  const locationParam = searchParams.get('location');
+    const selectedDataParam = searchParams.get('selectedData');
+    const locationParam = searchParams.get('location');
 
-  if (selectedDataParam) {
-    try {
-      const parsedData: SelectedServiceData = JSON.parse(decodeURIComponent(selectedDataParam));
-      setSelectedServiceData(parsedData);
-    } catch (error) {
-      console.error('Error parsing selected data:', error);
+    if (selectedDataParam) {
+      try {
+        const parsedData: SelectedServiceData = JSON.parse(decodeURIComponent(selectedDataParam));
+        setSelectedServiceData(parsedData);
+      } catch (error) {
+        console.error('Error parsing selected data:', error);
+      }
     }
-  }
 
-  if (locationParam) {
-    try {
-      const parsedLocation: Location = JSON.parse(decodeURIComponent(locationParam));
-      setSelectedLocation(parsedLocation);
-    } catch (error) {
-      console.error('Error parsing location data:', error);
+    if (locationParam) {
+      try {
+        const parsedLocation: Location = JSON.parse(decodeURIComponent(locationParam));
+        setSelectedLocation(parsedLocation);
+      } catch (error) {
+        console.error('Error parsing location data:', error);
+      }
     }
-  }
-}, [searchParams]);
+  }, [searchParams]);
 
-
-  // Generate available dates (next 30 days)
+  // Generate available dates (next 30 days) - use local date to avoid timezone shift
   const generateAvailableDates = () => {
     const dates = [];
     for (let i = 0; i < 30; i++) {
       const date = new Date();
       date.setDate(date.getDate() + i);
-      dates.push(date.toISOString().split('T')[0]);
+      // Format as YYYY-MM-DD using local time (not UTC)
+      const year = date.getFullYear();
+      const month = (date.getMonth() + 1).toString().padStart(2, '0');
+      const day = date.getDate().toString().padStart(2, '0');
+      dates.push(`${year}-${month}-${day}`);
     }
     return dates;
   };
@@ -150,9 +156,12 @@ useEffect(() => {
       days.push(null);
     }
 
-    // Add days of the month
+    // Add days of the month - format as local date to avoid timezone shift
     for (let day = 1; day <= daysInMonth; day++) {
-      const dateStr = new Date(year, month, day).toISOString().split('T')[0];
+      const yearStr = year.toString();
+      const monthStr = (month + 1).toString().padStart(2, '0');
+      const dayStr = day.toString().padStart(2, '0');
+      const dateStr = `${yearStr}-${monthStr}-${dayStr}`;
       const isAvailable = generateAvailableDates().includes(dateStr);
       days.push({ day, date: dateStr, available: isAvailable });
     }
@@ -274,5 +283,20 @@ useEffect(() => {
         </div>
       </div>
     </LayoutWrapper>
+  );
+}
+
+export default function TimeSlotPage() {
+  return (
+    <Suspense fallback={
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
+          <p className="text-gray-600">Loading time slots...</p>
+        </div>
+      </div>
+    }>
+      <TimeSlotPageContent />
+    </Suspense>
   );
 }

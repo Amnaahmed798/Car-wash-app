@@ -31,7 +31,7 @@ const ServiceDetailModal: React.FC<{
               &times;
             </button>
           </div>
-          
+
           <div className="mb-4">
             <img
               src={
@@ -43,9 +43,9 @@ const ServiceDetailModal: React.FC<{
               className="w-full h-48 object-cover rounded-md mb-4"
               onError={(e) => {(e.currentTarget as HTMLImageElement).src = "https://placehold.co/400x200/0f766e/white?text=Service";}}
             />
-            
+
             <p className="text-gray-600 mb-4">{service.detailedDescription || service.description || 'No detailed description available.'}</p>
-            
+
             <div className="bg-gray-50 p-4 rounded-md">
               <div className="flex justify-between items-center">
                 <span className="font-medium text-gray-700">Price:</span>
@@ -65,7 +65,7 @@ const ServiceDetailModal: React.FC<{
               )}
             </div>
           </div>
-          
+
           <div className="flex justify-end space-x-3">
             <button
               onClick={onClose}
@@ -75,13 +75,12 @@ const ServiceDetailModal: React.FC<{
             </button>
             <button
               onClick={() => {
-                // You could add "Add to cart" or similar functionality here
                 alert(`Added ${service.name} to selections!`);
                 onClose();
               }}
               className="px-4 py-2 bg-primary text-white rounded-md hover:bg-secondary hover:text-primary"
             >
-              Select This Service
+              Select Service
             </button>
           </div>
         </div>

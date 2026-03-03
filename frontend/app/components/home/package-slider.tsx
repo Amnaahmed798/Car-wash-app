@@ -6,6 +6,7 @@ import { cn } from '../../../lib/utils';
 import { FaCar, FaCrown, FaGem } from 'react-icons/fa';
 import { motion } from 'framer-motion';
 import { useState, useEffect } from 'react';
+import { useI18n } from '@/lib/i18n';
 
 interface PackageSliderProps {
   onPackageSelect?: (pkg: Package) => void;
@@ -14,6 +15,7 @@ interface PackageSliderProps {
 export function PackageSlider({ onPackageSelect }: PackageSliderProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(true); // paused by default
+  const { locale } = useI18n();
 
   const handleClick = (pkg: Package) => {
     onPackageSelect?.(pkg);
@@ -44,6 +46,7 @@ export function PackageSlider({ onPackageSelect }: PackageSliderProps) {
       <div className="relative w-full min-h-[200px] overflow-hidden">
         <motion.div
           className="flex w-full"
+          style={{ direction: 'ltr' }}
           animate={{ x: `-${currentIndex * 100}%` }}
           transition={{ duration: 0.4, ease: 'easeInOut' }}
         >

@@ -23,6 +23,8 @@ class CreateBookingRequest(BaseModel):
     booking_date: str
     booking_time: str
     location: str
+    latitude: Optional[float] = None  # GPS coordinates from map selection
+    longitude: Optional[float] = None  # GPS coordinates from map selection
     total_amount: float
     customer_name: str
     customer_phone: str
@@ -72,10 +74,15 @@ async def create_booking(
             total_amount=booking_data.total_amount,
             selected_services=booking_data.selected_services or [],  # Store selected services
             location=booking_data.location,  # Store location provided during booking
+            latitude=booking_data.latitude,  # Store GPS coordinates from frontend
+            longitude=booking_data.longitude,  # Store GPS coordinates from frontend
         )
 
-        # Try to geocode the location to get coordinates
-        if booking_data.location:
+        # If GPS coordinates are provided from frontend, use them directly
+        if booking_data.latitude and booking_data.longitude:
+            logger.info(f"Using GPS coordinates from frontend: ({booking_data.latitude}, {booking_data.longitude})")
+        # Otherwise, try to geocode the location to get coordinates
+        elif booking_data.location:
             geocoding_service = GeocodingService()
             try:
                 coords = await geocoding_service.geocode_address(booking_data.location)
@@ -998,13 +1005,14 @@ async def assign_booking_to_washers(
             if existing_assignment:
                 raise HTTPException(status_code=400, detail=f"Washer {washer_id} is already assigned to this booking")
 
-        # Create assignments for each washer with PENDING status (admin assigns, but washers must accept)
+        # Create assignments for each washer with ASSIGNED status (assigned by admin, waiting for acceptance)
         for washer_id in washer_uuids:
             assignment = BookingAssignment(
                 booking_id=booking_id,
                 washer_id=washer_id,
-                status=BookingAssignmentStatus.PENDING,
-                estimated_duration_minutes=estimated_duration_minutes
+                status=BookingAssignmentStatus.ASSIGNED,
+                estimated_duration_minutes=estimated_duration_minutes,
+                assigned_at=datetime.utcnow()
             )
             session.add(assignment)
 
